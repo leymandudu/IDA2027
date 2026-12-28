@@ -16,6 +16,8 @@ const AUDIT_HEADERS = ["timestamp","regId","actor","action","changes","details"]
 const EDITABLE_MEMBER_FIELDS = ["memberName","phone","adults","children","days","mealPref","allergies"];
 const PAYMENT_STATUSES = ["Pending","Pending Verification","Partially Paid","Fully Paid","Rejected"];
 const ALLOWED_PROOF_TYPES = ["application/pdf","image/jpeg","image/png"];
+const SERVER_CATEGORY_FEES = { "Regular Member": 300, "Executive": 500, "Hosting Committee": 500 };
+const SERVER_PRICES = { cap: 30, gele: 50, shirt: 50 };
 
 function doGet(e) {
   e = e || { parameter: {} };
@@ -70,6 +72,24 @@ function doPost(e) {
         throw new Error("Missing required field: " + key);
       }
     });
+    if (!SERVER_CATEGORY_FEES[payload.category]) throw new Error("Invalid membership category.");
+    const adults = Number(payload.adults);
+    const children = Number(payload.children);
+    if (!Number.isFinite(adults) || adults < 1 || adults > 20 ||
+        !Number.isFinite(children) || children < 0 || children > 20) {
+      throw new Error("Invalid household size.");
+    }
+    ["cap", "gele", "shirt"].forEach(key => {
+      const quantity = Number(payload[key]);
+      if (!Number.isFinite(quantity) || quantity < 0 || quantity > 50) throw new Error("Invalid souvenir quantity.");
+    });
+    payload.regFee = SERVER_CATEGORY_FEES[payload.category];
+    payload.souvTotal = Number(payload.cap) * SERVER_PRICES.cap +
+      Number(payload.gele) * SERVER_PRICES.gele + Number(payload.shirt) * SERVER_PRICES.shirt;
+    payload.payNow = payload.payChoice === "now" ? payload.regFee + payload.souvTotal : payload.regFee;
+    payload.payLater = payload.payChoice === "later" ? payload.souvTotal : 0;
+    payload.amountDueNow = payload.payNow;
+    payload.amountPayableLater = payload.payLater;
 
     const sheet = getOrCreateSheet();
     const existingRequestRow = findRequestRow(sheet, payload.requestId);
