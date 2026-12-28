@@ -853,19 +853,13 @@
           </div>
           <div class="portal-actions">
             <button type="button" class="btn btn-primary" id="portalUpdateBtn">Save changes</button>
+            <button type="button" class="btn btn-secondary" id="editInOriginalFormBtn">Edit in original registration form</button>
           </div>
           <div id="portalUpdateResult" class="alert info" style="display:none;"></div>
           <hr />
           <h3>Payment confirmation</h3>
-          <div class="field">
-            <label for="proofFile">PDF, JPG, or PNG (maximum 5 MB)</label>
-            <input type="file" id="proofFile" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" />
-          </div>
-          <div class="field">
-            <label for="paidAmount">Amount paid (optional)</label>
-            <input type="number" id="paidAmount" min="0" step="0.01" />
-          </div>
-          <button type="button" class="btn btn-primary" id="proofUploadBtn">Upload payment proof</button>
+          <p class="panel-sub">Use the secure upload page for PDF, JPG, or PNG files up to 5 MB.</p>
+          <button type="button" class="btn btn-primary" id="proofUploadBtn">Open payment upload page</button>
           <div id="proofResult" class="alert info" style="display:none;"></div>
         </div>
       </section>
@@ -1112,6 +1106,8 @@
       document.getElementById("regForm").reset();
       resetShirtRows();
       localStorage.removeItem(DRAFT_STORAGE_KEY);
+      memberEditingRegistration = null;
+      submitBtn.textContent = "Submit Registration";
       updateTotals();
       showStep(0);
     });
@@ -1233,6 +1229,8 @@
       };
     }
 
+    let memberEditingRegistration = null;
+
     document.getElementById("portalLookupBtn").addEventListener("click", async () => {
       const error = document.getElementById("portalLookupError");
       error.style.display = "none";
@@ -1240,6 +1238,7 @@
         const data = await submitViaJsonp({ action: "memberLookup", ...portalCredentials() });
         if (data.status !== "success") throw new Error(data.message || "Unable to find submission.");
         const registration = data.registration;
+        memberEditingRegistration = registration;
         document.getElementById("portalName").value = registration.memberName || "";
         document.getElementById("portalPhone").value = registration.phone || "";
         document.getElementById("portalAdults").value = registration.adults || 1;
@@ -1251,6 +1250,36 @@
         error.style.display = "block";
         document.getElementById("portalDetails").style.display = "none";
       }
+    });
+
+    document.getElementById("editInOriginalFormBtn").addEventListener("click", () => {
+      if (!memberEditingRegistration) return;
+      const registration = memberEditingRegistration;
+      document.getElementById("memberName").value = registration.memberName || "";
+      document.getElementById("email").value = registration.email || "";
+      document.getElementById("phone").value = registration.phone || "";
+      const category = Array.from(document.getElementById("category").options)
+        .find(option => option.dataset.label === registration.category);
+      if (category) document.getElementById("category").value = category.value;
+      document.getElementById("adults").value = registration.adults || 1;
+      document.getElementById("children").value = registration.children || 0;
+      document.getElementById("dayFri").checked = String(registration.days || "").includes("Fri");
+      document.getElementById("daySat").checked = String(registration.days || "").includes("Sat");
+      document.getElementById("daySun").checked = String(registration.days || "").includes("Sun");
+      document.getElementById("mealPref").value = registration.mealPref || "Regular";
+      document.getElementById("allergies").value = registration.allergies || "";
+      document.getElementById("qtyCap").value = registration.cap || 0;
+      document.getElementById("qtyGele").value = registration.gele || 0;
+      document.getElementById("souvenirPayChoice").value = registration.payChoice || "later";
+      document.getElementById("zelleRef").value = registration.zelleRef || "";
+      document.getElementById("shirtRows").replaceChildren();
+      let shirts = [];
+      try { shirts = JSON.parse(registration.shirtSelections || "[]"); } catch { shirts = []; }
+      if (!Array.isArray(shirts) || !shirts.length) addShirtRow("L", 0);
+      else shirts.forEach(shirt => addShirtRow(shirt.size || "L", Number(shirt.quantity) || 0));
+      memberEditingRegistration = registration;
+      submitBtn.textContent = "Save Changes";
+      showStep(0);
     });
 
     document.getElementById("portalUpdateBtn").addEventListener("click", async () => {
@@ -1276,45 +1305,51 @@
     });
 
     document.getElementById("proofUploadBtn").addEventListener("click", async () => {
-      const fileInput = document.getElementById("proofFile");
       const result = document.getElementById("proofResult");
       result.style.display = "none";
-      const file = fileInput.files && fileInput.files[0];
-      if (!file) {
-        result.textContent = "Select a PDF, JPG, or PNG file.";
-        result.style.display = "block";
-        return;
-      }
-      if (file.size > 5 * 1024 * 1024) {
-        result.textContent = "File must be 5 MB or smaller.";
-        result.style.display = "block";
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = async () => {
-        try {
-          const data = await submitViaJsonp({
-            action: "paymentUpload",
-            ...portalCredentials(),
-            fileName: file.name,
-            mimeType: file.type,
-            dataBase64: String(reader.result).split(",")[1],
-            paidAmount: document.getElementById("paidAmount").value
-          });
-          if (data.status !== "success") throw new Error(data.message || "Upload failed.");
-          result.textContent = "Payment proof uploaded. Status: Pending Verification.";
-          result.style.display = "block";
-        } catch (err) {
-          result.textContent = err.message;
-          result.style.display = "block";
-        }
-      };
-      reader.readAsDataURL(file);
+      const separator = API_URL.includes("?") ? "&" : "?";
+      window.open(API_URL + separator + "page=paymentUpload", "_blank", "noopener,noreferrer");
+      result.textContent = "The secure upload page opened in a new tab.";
+      result.style.display = "block";
     });
 
     document.getElementById("regForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!validateStep0()) { showStep(0); return; }
+
+      if (memberEditingRegistration) {
+        const v = getValues();
+        submitBtn.disabled = true;
+        try {
+          const data = await submitViaJsonp({
+            action: "memberUpdate",
+            ...portalCredentials(),
+            memberName: v.memberName,
+            phone: v.phone,
+            adults: v.adults,
+            children: v.children,
+            days: v.days,
+            mealPref: v.mealPref,
+            allergies: v.allergies
+          });
+          if (data.status !== "success") throw new Error(data.message || "Update failed.");
+          document.getElementById("confRegId").textContent = memberEditingRegistration.regId;
+          document.getElementById("confName").textContent = v.memberName;
+          document.getElementById("confEmail").textContent = v.email;
+          document.getElementById("confTitle").textContent = "Submission Updated!";
+          document.getElementById("confModeNote").textContent = "Your changes were saved.";
+          memberEditingRegistration = null;
+          submitBtn.textContent = "Submit Registration";
+          showStep(4);
+          return;
+        } catch (err) {
+          errorBox.textContent = "Update error: " + err.message;
+          errorBox.style.display = "block";
+          return;
+        } finally {
+          submitBtn.disabled = false;
+        }
+      }
 
       errorBox.style.display = "none";
       const v = getValues();
