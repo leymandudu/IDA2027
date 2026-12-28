@@ -1325,6 +1325,7 @@
             action: "memberUpdate",
             ...portalCredentials(),
             ...v,
+            authEmail: portalCredentials().email,
             requestId: memberEditingRegistration.requestId,
             shirtSelections: v.shirtSelections
           });

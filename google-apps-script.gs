@@ -279,14 +279,15 @@ function hashValue(value) {
 }
 
 function getAuthorizedMemberRow(payload) {
-  if (!payload.regId || !payload.email || !payload.portalToken) throw new Error("Registration ID, email, and portal key are required.");
+  const authorizationEmail = payload.authEmail || payload.email;
+  if (!payload.regId || !authorizationEmail || !payload.portalToken) throw new Error("Registration ID, email, and portal key are required.");
   const sheet = getOrCreateSheet();
   const regCol = getHeaderColumn(sheet, "regId");
   const emailCol = getHeaderColumn(sheet, "email");
   const hashCol = getHeaderColumn(sheet, "portalTokenHash");
   for (let row = 2; row <= sheet.getLastRow(); row++) {
     if (String(sheet.getRange(row, regCol).getDisplayValue()).trim() === String(payload.regId).trim() &&
-        String(sheet.getRange(row, emailCol).getDisplayValue()).trim().toLowerCase() === String(payload.email).trim().toLowerCase() &&
+        String(sheet.getRange(row, emailCol).getDisplayValue()).trim().toLowerCase() === String(authorizationEmail).trim().toLowerCase() &&
         String(sheet.getRange(row, hashCol).getDisplayValue()).trim() === hashValue(payload.portalToken)) return { sheet: sheet, row: row };
   }
   throw new Error("Submission not found or portal key is invalid.");
