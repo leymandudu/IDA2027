@@ -837,7 +837,6 @@
 
           <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 20px;">
             <button type="button" class="btn btn-primary" onclick="window.print()">Print / Save PDF</button>
-            <button type="button" class="btn btn-secondary" id="confUploadProofBtn">Upload Payment Confirmation</button>
             <button type="button" class="btn btn-secondary" id="exportLocalBtn" style="display: none;">Download Local Registrations</button>
             <button type="button" class="btn btn-secondary" id="newRegBtn">Register Another Household</button>
           </div>
@@ -1291,6 +1290,7 @@
         document.getElementById("portalChildren").value = registration.children || 0;
         document.getElementById("portalAllergies").value = registration.allergies || "";
         document.getElementById("portalDetails").style.display = "block";
+        openRegistrationForEdit(registration);
       } catch (err) {
         error.textContent = err.message;
         error.style.display = "block";
@@ -1298,9 +1298,8 @@
       }
     });
 
-    document.getElementById("editInOriginalFormBtn").addEventListener("click", () => {
-      if (!memberEditingRegistration) return;
-      const registration = memberEditingRegistration;
+    function openRegistrationForEdit(registration) {
+      if (!registration) return;
       document.getElementById("memberName").value = registration.memberName || "";
       document.getElementById("email").value = registration.email || "";
       document.getElementById("phone").value = registration.phone || "";
@@ -1325,7 +1324,16 @@
       else shirts.forEach(shirt => addShirtRow(shirt.size || "L", Number(shirt.quantity) || 0));
       memberEditingRegistration = registration;
       submitBtn.textContent = "Save Changes";
+      document.getElementById("landingView").hidden = true;
+      document.getElementById("backHome").hidden = false;
+      document.getElementById("stepTabs").hidden = false;
+      document.getElementById("regForm").hidden = false;
+      document.getElementById("memberPortal").hidden = true;
       showStep(0);
+    }
+
+    document.getElementById("editInOriginalFormBtn").addEventListener("click", () => {
+      openRegistrationForEdit(memberEditingRegistration);
     });
 
     document.getElementById("portalUpdateBtn").addEventListener("click", async () => {
@@ -1418,15 +1426,6 @@
     }
 
     document.getElementById("proofUploadBtn").addEventListener("click", uploadPaymentProof);
-
-    document.getElementById("confUploadProofBtn").addEventListener("click", () => {
-      const regId = document.getElementById("confRegId").textContent.trim();
-      const email = document.getElementById("confEmail").textContent.trim();
-      if (!/^IDA2027-\d+$/.test(regId) || !email) return;
-      document.getElementById("portalRegId").value = regId;
-      document.getElementById("portalEmail").value = email;
-      document.getElementById("memberPortal").scrollIntoView({ behavior: "smooth" });
-    });
 
     document.getElementById("regForm").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1595,7 +1594,7 @@
           email: document.getElementById("deleteEmail").value.trim()
         });
         if (data.status !== "success") throw new Error(data.message || "Cancellation failed.");
-        result.textContent = "Registration " + data.regId + " was marked cancelled.";
+        result.textContent = "Cancellation recorded for " + data.regId + ". The record is retained for reconciliation and marked Cancelled.";
         result.style.display = "block";
       } catch (err) {
         result.textContent = err.message;
