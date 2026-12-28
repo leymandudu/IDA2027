@@ -39,12 +39,43 @@ const HEADERS = [
   "paymentStatus"
 ];
 
-function doGet() {
-  return json({
-    status: "success",
-    service: "IDA2027 Registration Backend",
-    timestamp: new Date().toISOString()
-  });
+function doGet(e) {
+  e = e || { parameter: {} };
+  const payloadText = e.parameter && e.parameter.payload;
+  const callback = e.parameter && e.parameter.callback;
+
+  if (!payloadText) {
+    if (callback) {
+      return javascript(callback, {
+        status: "success",
+        service: "IDA2027 Registration Backend",
+        timestamp: new Date().toISOString()
+      });
+    }
+    return json({
+      status: "success",
+      service: "IDA2027 Registration Backend",
+      timestamp: new Date().toISOString()
+    });
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(payloadText);
+  } catch (error) {
+    const result = { status: "error", message: "Invalid JSON payload." };
+    return callback ? javascript(callback, result) : json(result);
+  }
+
+  const resultOutput = doPost({ postData: { contents: JSON.stringify(payload) } });
+  const result = JSON.parse(resultOutput.getContent());
+  return callback ? javascript(callback, result) : json(result);
+}
+
+function javascript(callback, data) {
+  const safeCallback = /^[A-Za-z_$][A-Za-z0-9_$.]*$/.test(callback) ? callback : "callback";
+  return ContentService.createTextOutput(safeCallback + "(" + JSON.stringify(data) + ");")
+    .setMimeType(ContentService.MimeType.JAVASCRIPT);
 }
 
 function doPost(e) {

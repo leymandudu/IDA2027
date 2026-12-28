@@ -1089,6 +1089,36 @@
     document.getElementById("exportLocalBtn").addEventListener("click", exportLocalRegistrations);
     document.getElementById("exportPendingLocalBtn").addEventListener("click", exportLocalRegistrations);
 
+    function submitViaJsonp(payload) {
+      return new Promise((resolve, reject) => {
+        const callbackName = `idaCallback_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+        const script = document.createElement("script");
+        const timeout = window.setTimeout(() => {
+          cleanup();
+          reject(new Error("The storage service timed out."));
+        }, 20000);
+
+        function cleanup() {
+          window.clearTimeout(timeout);
+          delete window[callbackName];
+          script.remove();
+        }
+
+        window[callbackName] = data => {
+          cleanup();
+          resolve(data);
+        };
+        script.onerror = () => {
+          cleanup();
+          reject(new Error("The storage service could not be loaded."));
+        };
+
+        const separator = API_URL.includes("?") ? "&" : "?";
+        script.src = `${API_URL}${separator}callback=${encodeURIComponent(callbackName)}&payload=${encodeURIComponent(JSON.stringify(payload))}`;
+        document.body.appendChild(script);
+      });
+    }
+
     document.getElementById("regForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!validateStep0()) { showStep(0); return; }
@@ -1133,15 +1163,7 @@
           isDemo = true;
           saveLocalSubmission(payload, regId);
         } else {
-          const res = await fetch(API_URL, {
-            method: "POST",
-            headers: { "Content-Type": "text/plain;charset=utf-8" },
-            redirect: "follow",
-            credentials: "omit",
-            body: JSON.stringify(payload)
-          });
-          const data = await res.json().catch(() => null);
-          if (!res.ok || !data) throw new Error("The storage service returned an invalid response.");
+          const data = await submitViaJsonp(payload);
           if (data.status !== "success") {
             throw new Error(data.message || "Unable to complete registration.");
           }
