@@ -561,7 +561,7 @@
     .landing { text-align: center; padding: 8px 0 4px; }
     .landing h1 { color: var(--primary); margin: 0 0 8px; font-size: clamp(1.5rem, 5vw, 2.2rem); }
     .landing-lede { max-width: 620px; margin: 0 auto 24px; color: var(--muted); }
-    .landing-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; text-align: left; }
+    .landing-actions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; text-align: left; }
     .landing-card { border: 1.5px solid #dbe5df; border-radius: 14px; background: #fff; padding: 18px; cursor: pointer; color: var(--text); font: inherit; box-shadow: 0 5px 18px rgba(15,23,42,.05); }
     .landing-card:hover, .landing-card:focus-visible { border-color: var(--primary); transform: translateY(-2px); outline: none; }
     .landing-card strong { display:block; color:var(--primary); font-size:1.05rem; margin-bottom:6px; }
@@ -605,6 +605,10 @@
           <button type="button" class="landing-card" id="landingDelete">
             <strong>Delete Registration</strong>
             <span>Request cancellation if you will not attend.</span>
+          </button>
+          <button type="button" class="landing-card" id="landingProof">
+            <strong>Upload Payment Confirmation</strong>
+            <span>Attach proof using your registration ID and email.</span>
           </button>
         </div>
       </section>
@@ -818,6 +822,12 @@
             <input type="text" id="zelleRef" placeholder="e.g., ZEL-123456 (leave blank if paying later)" />
           </div>
 
+          <div class="field" id="registrationProofField" hidden>
+            <label for="registrationProof">Payment confirmation (PDF, JPG, or PNG, up to 1 MB)</label>
+            <input type="file" id="registrationProof" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" />
+            <div class="hint">Upload evidence before submitting if you are paying now.</div>
+          </div>
+
           <div class="alert error" id="errorBox"></div>
           <button type="button" class="btn btn-secondary" id="exportPendingLocalBtn" style="display: none; margin-top: 10px;">Download local backup</button>
         </section>
@@ -916,6 +926,25 @@
         <label class="day-pill"><input type="checkbox" id="deleteConfirm" /> I confirm that I no longer wish to attend and want this registration marked cancelled.</label>
         <div class="portal-actions" style="margin-top:14px;"><button type="button" class="btn btn-danger" id="deleteSubmit">Cancel Registration</button></div>
         <div id="deleteResult" class="alert info" style="display:none;"></div>
+      </section>
+
+      <section class="portal-card" id="proofPortal" hidden>
+        <h2 class="panel-title">Upload Payment Confirmation</h2>
+        <p class="panel-sub">Authenticate with the registration ID and email used for your submission.</p>
+        <div class="portal-grid">
+          <div class="field"><label for="proofLookupRegId">Registration ID</label><input type="text" id="proofLookupRegId" placeholder="IDA2027-0001" /></div>
+          <div class="field"><label for="proofLookupEmail">Email</label><input type="email" id="proofLookupEmail" /></div>
+        </div>
+        <div class="field">
+          <label for="standaloneProofFile">Payment confirmation (PDF, JPG, or PNG, up to 1 MB)</label>
+          <input type="file" id="standaloneProofFile" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" />
+        </div>
+        <div class="field">
+          <label for="standalonePaidAmount">Amount paid (optional)</label>
+          <input type="number" id="standalonePaidAmount" min="0" step="0.01" />
+        </div>
+        <button type="button" class="btn btn-primary" id="standaloneProofUpload">Upload Confirmation</button>
+        <div id="standaloneProofResult" class="alert info" style="display:none;"></div>
       </section>
     </main>
 
@@ -1148,6 +1177,11 @@
       document.getElementById(id).addEventListener("change", updateTotals);
     });
 
+    document.getElementById("souvenirPayChoice").addEventListener("change", () => {
+      document.getElementById("registrationProofField").hidden =
+        document.getElementById("souvenirPayChoice").value !== "now";
+    });
+
     document.getElementById("copyZelleBtn").addEventListener("click", () => {
       navigator.clipboard?.writeText(ZELLE_EMAIL).then(() => {
         const btn = document.getElementById("copyZelleBtn");
@@ -1370,10 +1404,8 @@
       }
     });
 
-    async function uploadPaymentProof() {
-      const result = document.getElementById("proofResult");
+    async function uploadPaymentProofFile(file, credentials, paidAmount, result) {
       result.style.display = "none";
-      const file = document.getElementById("proofFile").files[0];
       if (!file) {
         result.textContent = "Select a PDF, JPG, or PNG file.";
         result.style.display = "block";
@@ -1390,7 +1422,6 @@
         result.style.display = "block";
         return;
       }
-      const credentials = portalCredentials();
       const uploadId = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`).replace(/-/g, "").slice(0, 24);
       const buffer = await file.arrayBuffer();
       const bytes = new Uint8Array(buffer);
@@ -1426,7 +1457,7 @@
           totalChunks,
           fileName: file.name,
           mimeType: file.type,
-          paidAmount: document.getElementById("paidAmount").value
+          paidAmount: paidAmount
         });
         if (data.status !== "success") throw new Error(data.message || "Upload failed.");
         result.textContent = "Payment confirmation uploaded. Status: Pending Verification.";
@@ -1435,6 +1466,19 @@
         result.textContent = err.message;
         result.style.display = "block";
       }
+    }
+
+    async function uploadPaymentProof() {
+      const file = document.getElementById("proofFile").files[0];
+      await uploadPaymentProofFile(file, portalCredentials(), document.getElementById("paidAmount").value, document.getElementById("proofResult"));
+    }
+
+    async function uploadStandaloneProof() {
+      const file = document.getElementById("standaloneProofFile").files[0];
+      await uploadPaymentProofFile(file, {
+        regId: document.getElementById("proofLookupRegId").value.trim(),
+        email: document.getElementById("proofLookupEmail").value.trim()
+      }, document.getElementById("standalonePaidAmount").value, document.getElementById("standaloneProofResult"));
     }
 
     document.getElementById("proofUploadBtn").addEventListener("click", uploadPaymentProof);
@@ -1509,6 +1553,7 @@
         let regId = "";
         let isDemo = false;
         let emailStatus = "";
+        let proofUploadStatus = "";
 
         if (!API_URL || !API_URL.startsWith("https://")) {
           regId = `IDA2027-LOCAL-${String(Math.floor(1000 + Math.random() * 9000))}`;
@@ -1521,6 +1566,15 @@
           }
           regId = data.regId;
           emailStatus = data.emailStatus || "";
+        }
+        if (!isDemo && document.getElementById("souvenirPayChoice").value === "now") {
+          const registrationProof = document.getElementById("registrationProof").files[0];
+          if (registrationProof) {
+            const proofResult = document.createElement("div");
+            proofResult.style.display = "none";
+            await uploadPaymentProofFile(registrationProof, { regId: regId, email: v.email }, v.payNow, proofResult);
+            proofUploadStatus = proofResult.textContent;
+          }
         }
         localStorage.removeItem(DRAFT_STORAGE_KEY);
 
@@ -1539,6 +1593,8 @@
         const note = document.getElementById("confModeNote");
         if (isDemo) {
           note.innerHTML = `<strong>Not sent to the association:</strong> this submission is saved only in this browser. Configure and paste the deployed Google Apps Script Web App URL into <code>API_URL</code> before accepting registrations for shared reconciliation.`;
+        } else if (proofUploadStatus && !proofUploadStatus.includes("uploaded.")) {
+          note.innerHTML = `Registration saved successfully, but payment evidence could not be uploaded: <strong>${proofUploadStatus}</strong>. Use “Upload Payment Confirmation” from the landing page later.`;
         } else if (emailStatus && emailStatus !== "sent") {
           note.innerHTML = `Registration saved successfully, but automated email notification <strong>did not complete</strong>. Keep the registration ID for follow-up.`;
         } else {
@@ -1584,6 +1640,12 @@
       document.getElementById("deletePortal").hidden = false;
       document.getElementById("deleteRegId").focus();
     });
+    document.getElementById("landingProof").addEventListener("click", () => {
+      document.getElementById("landingView").hidden = true;
+      document.getElementById("backHome").hidden = false;
+      document.getElementById("proofPortal").hidden = false;
+      document.getElementById("proofLookupRegId").focus();
+    });
     document.getElementById("backHome").addEventListener("click", () => {
       document.getElementById("landingView").hidden = false;
       document.getElementById("backHome").hidden = true;
@@ -1591,6 +1653,7 @@
       document.getElementById("regForm").hidden = true;
       document.getElementById("memberPortal").hidden = true;
       document.getElementById("deletePortal").hidden = true;
+      document.getElementById("proofPortal").hidden = true;
     });
     document.getElementById("deleteSubmit").addEventListener("click", async () => {
       const result = document.getElementById("deleteResult");
@@ -1614,6 +1677,8 @@
         result.style.display = "block";
       }
     });
+
+    document.getElementById("standaloneProofUpload").addEventListener("click", () => uploadStandaloneProof());
 
     resetShirtRows();
     restoreDraft();
