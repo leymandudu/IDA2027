@@ -7,7 +7,7 @@
 
 const SHEET_ID = "1890W11-WGP5iDdGiu565vLXb0dq_BBxvyH1GXvJWkZc";
 const REGISTRATION_SHEET_NAME = "Registrations";
-const NOTIFY_ADMIN_EMAIL = "info@iwolanddescendants.org";
+const NOTIFY_ADMIN_EMAIL = "info.iwoland@gmail.com";
 
 const HEADERS = [
   "regId",
