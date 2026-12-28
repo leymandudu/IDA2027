@@ -339,6 +339,49 @@
       color: var(--primary);
       font-size: 0.95rem;
     }
+    .shirt-options { width: 100%; }
+    .shirt-row {
+      display: grid;
+      grid-template-columns: minmax(90px, 1fr) 90px 36px;
+      gap: 8px;
+      align-items: center;
+      margin-top: 8px;
+    }
+    .shirt-row select,
+    .shirt-row input {
+      height: 38px;
+      padding: 7px 8px;
+    }
+    .shirt-remove {
+      width: 36px;
+      height: 36px;
+      border: 1px solid var(--danger-border);
+      border-radius: 8px;
+      background: var(--danger-bg);
+      color: var(--danger);
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .shirt-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 10px;
+    }
+    .shirt-add {
+      padding: 7px 10px;
+      border: 1px solid var(--border-green);
+      border-radius: 8px;
+      background: var(--soft-green);
+      color: var(--primary);
+      font-weight: 700;
+      cursor: pointer;
+    }
+    @media (max-width: 500px) {
+      .souvenir-item.shirt-item { width: 100%; }
+      .shirt-row { grid-template-columns: 1fr 82px 36px; }
+    }
 
     /* Summary Box */
     .summary-card {
@@ -629,26 +672,17 @@
             </div>
           </div>
 
-          <div class="souvenir-item">
+          <div class="souvenir-item shirt-item">
             <div class="souvenir-info">
               <strong>Convention T-Shirt</strong>
               <span>$50 each</span>
             </div>
-            <div class="souvenir-controls">
-              <select id="shirtSize" aria-label="T-Shirt Size" style="width: 84px; padding: 7px 8px;">
-                <option value="S">S</option>
-                <option value="M">M</option>
-                <option value="L" selected>L</option>
-                <option value="XL">XL</option>
-                <option value="2XL">2XL</option>
-                <option value="3XL">3XL</option>
-              </select>
-              <div class="qty-stepper">
-                <button type="button" class="qty-btn" data-target="qtyShirt" data-delta="-1" aria-label="Decrease shirts">−</button>
-                <input type="number" id="qtyShirt" class="qty-input" min="0" max="50" value="0" />
-                <button type="button" class="qty-btn" data-target="qtyShirt" data-delta="1" aria-label="Increase shirts">+</button>
+            <div class="shirt-options">
+              <div id="shirtRows"></div>
+              <div class="shirt-actions">
+                <button type="button" class="shirt-add" id="addShirtSize">+ Add another size</button>
+                <span class="line-subtotal" id="subShirt">$0</span>
               </div>
-              <span class="line-subtotal" id="subShirt">$0</span>
             </div>
           </div>
 
@@ -798,14 +832,26 @@
     const errorBox = document.getElementById("errorBox");
     const step0Error = document.getElementById("step0Error");
 
+    function getShirtSelections() {
+      const selections = Array.from(document.querySelectorAll(".shirt-row")).map(row => ({
+        size: row.querySelector(".shirt-size").value,
+        quantity: Math.max(0, parseInt(row.querySelector(".shirt-qty").value, 10) || 0)
+      })).filter(item => item.quantity > 0);
+      const totals = new Map();
+      selections.forEach(item => totals.set(item.size, (totals.get(item.size) || 0) + item.quantity));
+      return Array.from(totals, ([size, quantity]) => ({ size, quantity }));
+    }
+
     function getValues() {
       const catEl = document.getElementById("category");
       const regFee = Number(catEl.value) || 300;
       const categoryLabel = catEl.options[catEl.selectedIndex].dataset.label || "Regular Member";
       const cap = Math.max(0, parseInt(document.getElementById("qtyCap").value, 10) || 0);
       const gele = Math.max(0, parseInt(document.getElementById("qtyGele").value, 10) || 0);
-      const shirt = Math.max(0, parseInt(document.getElementById("qtyShirt").value, 10) || 0);
-      const shirtSize = document.getElementById("shirtSize").value;
+      const shirtSelections = getShirtSelections();
+      const shirt = shirtSelections.reduce((total, item) => total + item.quantity, 0);
+      const shirtSize = shirtSelections.map(item => `${item.size}×${item.quantity}`).join(", ");
+      const shirtSizes = shirtSelections.map(item => `${item.size}:${item.quantity}`).join(", ");
       const souvTotal = (cap * PRICES.cap) + (gele * PRICES.gele) + (shirt * PRICES.shirt);
       const payChoice = document.getElementById("souvenirPayChoice").value;
       const payNow = payChoice === "now" ? regFee + souvTotal : regFee;
@@ -831,6 +877,8 @@
         gele,
         shirt,
         shirtSize,
+        shirtSizes,
+        shirtSelections,
         souvTotal,
         mealPref: document.getElementById("mealPref").value,
         allergies: document.getElementById("allergies").value.trim(),
@@ -876,12 +924,18 @@
       const nameEl = document.getElementById("memberName");
       const emailEl = document.getElementById("email");
       const phoneEl = document.getElementById("phone");
+      const adultsEl = document.getElementById("adults");
+      const childrenEl = document.getElementById("children");
+      const attendingDays = ["dayFri", "daySat", "daySun"].some(id => document.getElementById(id).checked);
       [nameEl, emailEl, phoneEl].forEach(el => el.classList.remove("invalid"));
 
       const errors = [];
       if (!nameEl.value.trim()) { nameEl.classList.add("invalid"); errors.push("Primary Member Full Name"); }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailEl.value.trim())) { emailEl.classList.add("invalid"); errors.push("valid Email Address"); }
       if (!phoneEl.value.trim()) { phoneEl.classList.add("invalid"); errors.push("Phone Number"); }
+      if (!Number.isFinite(Number(adultsEl.value)) || Number(adultsEl.value) < 1 || Number(adultsEl.value) > 20) errors.push("Adults between 1 and 20");
+      if (!Number.isFinite(Number(childrenEl.value)) || Number(childrenEl.value) < 0 || Number(childrenEl.value) > 20) errors.push("Children between 0 and 20");
+      if (!attendingDays) errors.push("at least one Convention Day");
 
       if (errors.length) {
         step0Error.textContent = "Please provide: " + errors.join(", ") + ".";
@@ -932,7 +986,46 @@
       });
     });
 
-    ["memberName", "category", "adults", "children", "qtyCap", "qtyGele", "qtyShirt", "shirtSize", "souvenirPayChoice"].forEach(id => {
+    const SHIRT_SIZES = ["S", "M", "L", "XL", "2XL", "3XL"];
+
+    function addShirtRow(size = "L", quantity = 0) {
+      const row = document.createElement("div");
+      row.className = "shirt-row";
+      row.innerHTML = `
+        <select class="shirt-size" aria-label="T-Shirt size">
+          ${SHIRT_SIZES.map(option => `<option value="${option}"${option === size ? " selected" : ""}>${option}</option>`).join("")}
+        </select>
+        <input class="shirt-qty" type="number" min="0" max="50" value="${quantity}" aria-label="T-Shirt quantity" />
+        <button type="button" class="shirt-remove" aria-label="Remove T-Shirt size">×</button>`;
+      document.getElementById("shirtRows").appendChild(row);
+
+      row.querySelectorAll("select, input").forEach(control => {
+        control.addEventListener("input", updateTotals);
+        control.addEventListener("change", updateTotals);
+      });
+      row.querySelector(".shirt-remove").addEventListener("click", () => {
+        if (document.querySelectorAll(".shirt-row").length === 1) {
+          row.querySelector(".shirt-qty").value = "0";
+        } else {
+          row.remove();
+        }
+        updateTotals();
+      });
+      updateTotals();
+    }
+
+    function resetShirtRows() {
+      document.getElementById("shirtRows").replaceChildren();
+      addShirtRow("L", 0);
+    }
+
+    document.getElementById("addShirtSize").addEventListener("click", () => {
+      const usedSizes = new Set(Array.from(document.querySelectorAll(".shirt-size")).map(select => select.value));
+      const availableSize = SHIRT_SIZES.find(size => !usedSizes.has(size)) || "L";
+      addShirtRow(availableSize, 0);
+    });
+
+    ["memberName", "category", "adults", "children", "qtyCap", "qtyGele", "souvenirPayChoice"].forEach(id => {
       document.getElementById(id).addEventListener("input", updateTotals);
       document.getElementById(id).addEventListener("change", updateTotals);
     });
@@ -947,6 +1040,7 @@
 
     document.getElementById("newRegBtn").addEventListener("click", () => {
       document.getElementById("regForm").reset();
+      resetShirtRows();
       updateTotals();
       showStep(0);
     });
@@ -998,8 +1092,10 @@
       errorBox.style.display = "none";
       const v = getValues();
       const adultsEl = document.getElementById("adults");
-      const quantityEls = ["qtyCap", "qtyGele", "qtyShirt"].map(id => document.getElementById(id));
-      if (Number(adultsEl.value) < 1 || quantityEls.some(el => Number(el.value) < 0 || Number(el.value) > 50)) {
+      const quantityEls = ["qtyCap", "qtyGele"].map(id => document.getElementById(id));
+      const shirtQtyEls = Array.from(document.querySelectorAll(".shirt-qty"));
+      if (Number(adultsEl.value) < 1 || quantityEls.some(el => Number(el.value) < 0 || Number(el.value) > 50) ||
+          shirtQtyEls.some(el => Number(el.value) < 0 || Number(el.value) > 50)) {
         if (Number(adultsEl.value) < 1) {
           step0Error.textContent = "Adults must be at least 1.";
           step0Error.style.display = "block";
@@ -1078,6 +1174,7 @@
       }
     });
 
+    resetShirtRows();
     updateTotals();
   </script>
 </body>

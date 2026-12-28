@@ -25,6 +25,8 @@ const HEADERS = [
   "gele",
   "shirt",
   "shirtSize",
+  "shirtSizes",
+  "shirtSelections",
   "souvTotal",
   "mealPref",
   "allergies",
@@ -58,11 +60,13 @@ function doPost(e) {
       });
     }
 
+    const sequence = String(sheet.getLastRow()).padStart(4, "0");
     const regId = "IW2027-" + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyyMMdd") +
-      "-" + Utilities.formatString("%04d", Math.floor(Math.random() * 10000));
+      "-" + sequence;
     const row = HEADERS.map(header => header === "regId" ? regId :
       header === "paymentStatus" ? (payload.zelleRef ? "Submitted - Pending Verification" : "Pending Payment") :
-      payload[header] == null ? "" : payload[header]);
+      payload[header] == null ? "" :
+      (typeof payload[header] === "object" ? JSON.stringify(payload[header]) : payload[header]));
 
     sheet.appendRow(row);
     const spreadsheetUrl = sheet.getParent().getUrl();
