@@ -558,6 +558,18 @@
     .portal-actions { display: flex; gap: 8px; flex-wrap: wrap; }
     .portal-output { margin-top: 14px; overflow-wrap: anywhere; }
     @media (max-width: 600px) { .portal-grid { grid-template-columns: 1fr; } }
+    .landing { text-align: center; padding: 8px 0 4px; }
+    .landing h1 { color: var(--primary); margin: 0 0 8px; font-size: clamp(1.5rem, 5vw, 2.2rem); }
+    .landing-lede { max-width: 620px; margin: 0 auto 24px; color: var(--muted); }
+    .landing-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; text-align: left; }
+    .landing-card { border: 1.5px solid #dbe5df; border-radius: 14px; background: #fff; padding: 18px; cursor: pointer; color: var(--text); font: inherit; box-shadow: 0 5px 18px rgba(15,23,42,.05); }
+    .landing-card:hover, .landing-card:focus-visible { border-color: var(--primary); transform: translateY(-2px); outline: none; }
+    .landing-card strong { display:block; color:var(--primary); font-size:1.05rem; margin-bottom:6px; }
+    .landing-card span { color: var(--muted); font-size:.88rem; }
+    .back-home { margin-bottom:18px; }
+    .btn-danger { background: var(--danger); color:#fff; border:none; }
+    [hidden] { display: none !important; }
+    @media (max-width: 650px) { .landing-actions { grid-template-columns:1fr; } }
 
     /* Print */
     @media print {
@@ -578,7 +590,27 @@
     </header>
 
     <main class="card">
-      <nav class="stepper" id="stepTabs" aria-label="Registration steps">
+      <section class="landing" id="landingView">
+        <h1>Convention Registration</h1>
+        <p class="landing-lede">Choose how you would like to manage your Iwoland 2027 registration.</p>
+        <div class="landing-actions">
+          <button type="button" class="landing-card" id="landingRegister">
+            <strong>Register</strong>
+            <span>Start a new household registration.</span>
+          </button>
+          <button type="button" class="landing-card" id="landingUpdate">
+            <strong>Update Registration</strong>
+            <span>View or edit an existing submission.</span>
+          </button>
+          <button type="button" class="landing-card" id="landingDelete">
+            <strong>Delete Registration</strong>
+            <span>Request cancellation if you will not attend.</span>
+          </button>
+        </div>
+      </section>
+
+      <button type="button" class="btn btn-secondary back-home" id="backHome" hidden>← Back to options</button>
+      <nav class="stepper" id="stepTabs" aria-label="Registration steps" hidden>
         <button type="button" class="step-tab active" data-step="0">
           <span class="num">1</span><span>Household</span>
         </button>
@@ -593,7 +625,7 @@
         </button>
       </nav>
 
-      <form id="regForm" novalidate>
+      <form id="regForm" novalidate hidden>
         <!-- STEP 1: HOUSEHOLD -->
         <section class="panel active" data-panel="0">
           <h2 class="panel-title">Household Registration</h2>
@@ -823,7 +855,7 @@
         </div>
       </form>
 
-      <section class="portal-card" id="memberPortal">
+      <section class="portal-card" id="memberPortal" hidden>
         <h2 class="panel-title">Member Submission Portal</h2>
         <p class="panel-sub">View or update a submission using the registration ID, email, and private portal key.</p>
         <div class="portal-grid">
@@ -871,6 +903,18 @@
           <button type="button" class="btn btn-primary" id="proofUploadBtn">Upload payment confirmation</button>
           <div id="proofResult" class="alert info" style="display:none;"></div>
         </div>
+      </section>
+      <section class="portal-card" id="deletePortal" hidden>
+        <h2 class="panel-title">Request Registration Cancellation</h2>
+        <p class="panel-sub">The record is retained for reconciliation and marked cancelled.</p>
+        <div class="portal-grid">
+          <div class="field"><label for="deleteRegId">Registration ID</label><input type="text" id="deleteRegId" placeholder="IDA2027-0001" /></div>
+          <div class="field"><label for="deleteEmail">Email</label><input type="email" id="deleteEmail" /></div>
+          <div class="field" style="grid-column:1/-1;"><label for="deleteKey">Private portal key</label><input type="password" id="deleteKey" /></div>
+        </div>
+        <label class="day-pill"><input type="checkbox" id="deleteConfirm" /> I confirm that I no longer wish to attend and want this registration marked cancelled.</label>
+        <div class="portal-actions" style="margin-top:14px;"><button type="button" class="btn btn-danger" id="deleteSubmit">Cancel Registration</button></div>
+        <div id="deleteResult" class="alert info" style="display:none;"></div>
       </section>
     </main>
 
@@ -1515,6 +1559,57 @@
       } finally {
         submitBtn.disabled = false;
         submitBtn.textContent = "Submit Registration";
+      }
+    });
+
+    document.getElementById("landingRegister").addEventListener("click", () => {
+      document.getElementById("landingView").hidden = true;
+      document.getElementById("backHome").hidden = false;
+      document.getElementById("stepTabs").hidden = false;
+      document.getElementById("regForm").hidden = false;
+      showStep(0);
+    });
+    document.getElementById("landingUpdate").addEventListener("click", () => {
+      document.getElementById("landingView").hidden = true;
+      document.getElementById("backHome").hidden = false;
+      document.getElementById("memberPortal").hidden = false;
+      document.getElementById("portalRegId").focus();
+    });
+    document.getElementById("landingDelete").addEventListener("click", () => {
+      document.getElementById("landingView").hidden = true;
+      document.getElementById("backHome").hidden = false;
+      document.getElementById("deletePortal").hidden = false;
+      document.getElementById("deleteRegId").focus();
+    });
+    document.getElementById("backHome").addEventListener("click", () => {
+      document.getElementById("landingView").hidden = false;
+      document.getElementById("backHome").hidden = true;
+      document.getElementById("stepTabs").hidden = true;
+      document.getElementById("regForm").hidden = true;
+      document.getElementById("memberPortal").hidden = true;
+      document.getElementById("deletePortal").hidden = true;
+    });
+    document.getElementById("deleteSubmit").addEventListener("click", async () => {
+      const result = document.getElementById("deleteResult");
+      result.style.display = "none";
+      if (!document.getElementById("deleteConfirm").checked) {
+        result.textContent = "Please confirm the cancellation.";
+        result.style.display = "block";
+        return;
+      }
+      try {
+        const data = await submitViaJsonp({
+          action: "memberDelete",
+          regId: document.getElementById("deleteRegId").value.trim(),
+          email: document.getElementById("deleteEmail").value.trim(),
+          portalToken: document.getElementById("deleteKey").value.trim()
+        });
+        if (data.status !== "success") throw new Error(data.message || "Cancellation failed.");
+        result.textContent = "Registration " + data.regId + " was marked cancelled.";
+        result.style.display = "block";
+      } catch (err) {
+        result.textContent = err.message;
+        result.style.display = "block";
       }
     });
 

@@ -3,13 +3,14 @@ const SHEET_ID = "1zj_24SrYIOF1ChSMWK6RIrHhvr2D7G7sZC22plvlUSE";
 const REGISTRATION_SHEET_NAME = "Registrations";
 const AUDIT_SHEET_NAME = "Audit";
 const NOTIFY_ADMIN_EMAIL = "info.iwoland@gmail.com";
+const PAYMENT_PROOF_FOLDER_ID = "1jmpIqEJhWWMaa1DDET7Z6l3QYOMhrTlZ";
 
 const HEADERS = [
   "regId","requestId","submittedAt","memberName","email","phone","category","regFee",
   "adults","children","days","cap","gele","shirt","shirtSize","shirtSizes",
   "shirtSelections","souvTotal","mealPref","allergies","payChoice","payNow","payLater",
   "zelleRef","amountDueNow","amountPayableLater","paymentStatus","portalTokenHash",
-  "paymentProofUrl","paymentProofName","paidAmount","paymentStatusDetail","auditLog"
+  "paymentProofUrl","paymentProofName","paidAmount","paymentStatusDetail","auditLog","registrationStatus"
 ];
 
 const AUDIT_HEADERS = ["timestamp","regId","actor","action","changes","details"];
@@ -50,6 +51,7 @@ function routePayload(payload) {
   if (!payload.action) return parseJsonResult(doPost({ postData: { contents: JSON.stringify(payload) } }));
   if (payload.action === "memberLookup") return memberLookup(payload);
   if (payload.action === "memberUpdate") return memberUpdate(payload);
+  if (payload.action === "memberDelete") return memberDelete(payload);
   if (payload.action === "paymentUpload") return paymentUpload(payload);
   if (payload.action === "paymentUploadChunk") return paymentUploadChunk(payload);
   if (payload.action === "paymentUploadFinalize") return paymentUploadFinalize(payload);
@@ -137,6 +139,7 @@ function doPost(e) {
     const row = HEADERS.map(header => {
       if (header === "regId") return regId;
       if (header === "paymentStatus") return paymentStatus;
+      if (header === "registrationStatus") return "Active";
       if (header === "portalTokenHash") return hashValue(portalToken);
       if (header === "paymentStatusDetail") return payload.zelleRef ? "Pending Verification" : "Pending";
       if (header === "paidAmount") return payload.paidAmount || 0;
@@ -188,8 +191,7 @@ function paymentHtmlUploadPost(e) {
     if (!ALLOWED_PROOF_TYPES.includes(file.getContentType())) throw new Error("Only PDF, JPG, and PNG files are allowed.");
     if (file.getBytes().length > 5 * 1024 * 1024) throw new Error("Payment confirmation must be 5 MB or smaller.");
 
-    let folder = DriveApp.getFoldersByName("IDA2027 Payment Proofs");
-    const proofFolder = folder.hasNext() ? folder.next() : DriveApp.createFolder("IDA2027 Payment Proofs");
+    const proofFolder = DriveApp.getFolderById(PAYMENT_PROOF_FOLDER_ID);
     const storedFile = proofFolder.createFile(file);
     storedFile.setName(payload.regId + "-" + file.getName());
 
@@ -295,6 +297,23 @@ function getAuthorizedMemberRow(payload) {
         String(sheet.getRange(row, emailCol).getDisplayValue()).trim().toLowerCase() === String(authorizationEmail).trim().toLowerCase() &&
         String(sheet.getRange(row, hashCol).getDisplayValue()).trim() === hashValue(payload.portalToken)) return { sheet: sheet, row: row };
   }
+
+  function memberDelete(payload) {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    try {
+      const auth = getAuthorizedMemberRow(payload);
+      const statusColumn = getHeaderColumn(auth.sheet, "registrationStatus");
+      auth.sheet.getRange(auth.row, statusColumn).setValue("Cancelled");
+      appendAudit(payload.regId, "member", "delete", "registrationStatus: Cancelled",
+        "Member requested cancellation");
+      return { status: "success", regId: payload.regId };
+    } catch (error) {
+      return { status: "error", message: error.message };
+    } finally {
+      lock.releaseLock();
+    }
+  }
   throw new Error("Submission not found or portal key is invalid.");
 }
 
@@ -385,8 +404,7 @@ function paymentUpload(payload) {
     const data = Utilities.base64Decode(payload.dataBase64);
     if (data.length > 5 * 1024 * 1024) throw new Error("Payment proof must be 5 MB or smaller.");
 
-    let folder = DriveApp.getFoldersByName("IDA2027 Payment Proofs");
-    const proofFolder = folder.hasNext() ? folder.next() : DriveApp.createFolder("IDA2027 Payment Proofs");
+    const proofFolder = DriveApp.getFolderById(PAYMENT_PROOF_FOLDER_ID);
     const file = proofFolder.createFile(Utilities.newBlob(data, payload.mimeType, payload.fileName));
     const url = file.getUrl();
 
@@ -450,8 +468,7 @@ function paymentUploadFinalize(payload) {
     }
     if (bytes.length > 1024 * 1024) throw new Error("Payment proof must be 1 MB or smaller.");
 
-    let folder = DriveApp.getFoldersByName("IDA2027 Payment Proofs");
-    const proofFolder = folder.hasNext() ? folder.next() : DriveApp.createFolder("IDA2027 Payment Proofs");
+    const proofFolder = DriveApp.getFolderById(PAYMENT_PROOF_FOLDER_ID);
     const fileName = payload.fileName || meta.fileName || "payment-proof";
     const file = proofFolder.createFile(Utilities.newBlob(bytes, payload.mimeType || meta.mimeType, payload.regId + "-" + fileName));
 
