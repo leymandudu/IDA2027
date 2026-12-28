@@ -5,7 +5,7 @@
 // - Deploy > New deployment > Web app.
 // - Execute as "Me"; access "Anyone".
 
-const SHEET_ID = "1890W11-WGP5iDdGiu565vLXb0dq_BBxvyH1GXvJWkZc";
+const SHEET_ID = "1zj_24SrYIOF1ChSMWK6RIrHhvr2D7G7sZC22plvlUSE";
 const REGISTRATION_SHEET_NAME = "Registrations";
 const NOTIFY_ADMIN_EMAIL = "info.iwoland@gmail.com";
 
