@@ -69,7 +69,7 @@ function doPost(e) {
     }
 
     const sequence = String(sheet.getLastRow()).padStart(4, "0");
-    const regId = "IW2027-" + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyyMMdd") +
+    const regId = "IDA2027-" + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyyMMdd") +
       "-" + sequence;
     const row = HEADERS.map(header => header === "regId" ? regId :
       header === "paymentStatus" ? (payload.zelleRef ? "Submitted - Pending Verification" : "Pending Payment") :
