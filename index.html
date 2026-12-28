@@ -1324,13 +1324,9 @@
           const data = await submitViaJsonp({
             action: "memberUpdate",
             ...portalCredentials(),
-            memberName: v.memberName,
-            phone: v.phone,
-            adults: v.adults,
-            children: v.children,
-            days: v.days,
-            mealPref: v.mealPref,
-            allergies: v.allergies
+            ...v,
+            requestId: memberEditingRegistration.requestId,
+            shirtSelections: v.shirtSelections
           });
           if (data.status !== "success") throw new Error(data.message || "Update failed.");
           document.getElementById("confRegId").textContent = memberEditingRegistration.regId;

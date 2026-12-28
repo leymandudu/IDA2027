@@ -13,7 +13,10 @@ const HEADERS = [
 ];
 
 const AUDIT_HEADERS = ["timestamp","regId","actor","action","changes","details"];
-const EDITABLE_MEMBER_FIELDS = ["memberName","phone","adults","children","days","mealPref","allergies"];
+const EDITABLE_MEMBER_FIELDS = [
+  "memberName","email","phone","category","adults","children","days","cap","gele","shirt",
+  "shirtSize","shirtSizes","shirtSelections","mealPref","allergies","payChoice","zelleRef"
+];
 const PAYMENT_STATUSES = ["Pending","Pending Verification","Partially Paid","Fully Paid","Rejected"];
 const ALLOWED_PROOF_TYPES = ["application/pdf","image/jpeg","image/png"];
 const SERVER_CATEGORY_FEES = { "Regular Member": 300, "Executive": 500, "Hosting Committee": 500 };
@@ -313,14 +316,47 @@ function memberUpdate(payload) {
   lock.waitLock(10000);
   try {
     const auth = getAuthorizedMemberRow(payload);
+    if (payload.category && !SERVER_CATEGORY_FEES[payload.category]) throw new Error("Invalid membership category.");
+    if (payload.category) {
+      const fee = SERVER_CATEGORY_FEES[payload.category];
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "category")).setValue(payload.category);
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "regFee")).setValue(fee);
+    }
+    ["cap","gele","shirt"].forEach(field => {
+      if (!Object.prototype.hasOwnProperty.call(payload, field)) return;
+      const quantity = Number(payload[field]);
+      if (!Number.isFinite(quantity) || quantity < 0 || quantity > 50) throw new Error("Invalid souvenir quantity.");
+    });
+
+    if (payload.category || ["cap","gele","shirt","payChoice"].some(field => Object.prototype.hasOwnProperty.call(payload, field))) {
+      const category = payload.category || auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "category")).getDisplayValue();
+      const getQty = field => Object.prototype.hasOwnProperty.call(payload, field)
+        ? Number(payload[field])
+        : Number(auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, field)).getDisplayValue()) || 0;
+      const fee = SERVER_CATEGORY_FEES[category];
+      const souvenirTotal = getQty("cap") * SERVER_PRICES.cap +
+        getQty("gele") * SERVER_PRICES.gele + getQty("shirt") * SERVER_PRICES.shirt;
+      const payChoice = Object.prototype.hasOwnProperty.call(payload, "payChoice")
+        ? payload.payChoice
+        : auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "payChoice")).getDisplayValue();
+      const payNow = payChoice === "now" ? fee + souvenirTotal : fee;
+      const payLater = payChoice === "later" ? souvenirTotal : 0;
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "souvTotal")).setValue(souvenirTotal);
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "payNow")).setValue(payNow);
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "payLater")).setValue(payLater);
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "amountDueNow")).setValue(payNow);
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "amountPayableLater")).setValue(payLater);
+    }
+
     const changes = [];
     EDITABLE_MEMBER_FIELDS.forEach(field => {
       if (!Object.prototype.hasOwnProperty.call(payload, field)) return;
       const column = getHeaderColumn(auth.sheet, field);
       const before = String(auth.sheet.getRange(auth.row, column).getDisplayValue());
-      const after = payload[field] == null ? "" : String(payload[field]);
+      const after = payload[field] == null ? "" :
+        (typeof payload[field] === "object" ? JSON.stringify(payload[field]) : String(payload[field]));
       if (before !== after) {
-        auth.sheet.getRange(auth.row, column).setValue(after);
+        auth.sheet.getRange(auth.row, column).setValue(typeof payload[field] === "object" ? after : payload[field]);
         changes.push(field + ": " + before + " -> " + after);
       }
     });
