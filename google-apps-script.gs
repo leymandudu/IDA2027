@@ -5,7 +5,7 @@
 // - Deploy > New deployment > Web app.
 // - Execute as "Me"; access "Anyone".
 
-const SHEET_ID = ""; // Leave blank to use the bound spreadsheet, or paste the Spreadsheet ID.
+const SHEET_ID = "1890W11-WGP5iDdGiu565vLXb0dq_BBxvyH1GXvJWkZc";
 const REGISTRATION_SHEET_NAME = "Registrations";
 const NOTIFY_ADMIN_EMAIL = "info@iwolanddescendants.org";
 
@@ -38,6 +38,14 @@ const HEADERS = [
   "amountPayableLater",
   "paymentStatus"
 ];
+
+function doGet() {
+  return json({
+    status: "success",
+    service: "IDA2027 Registration Backend",
+    timestamp: new Date().toISOString()
+  });
+}
 
 function doPost(e) {
   const lock = LockService.getScriptLock();
