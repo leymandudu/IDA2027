@@ -1,0 +1,127 @@
+// Deploy this file as a Google Apps Script web app:
+// - Create/open the destination Google Sheet.
+// - Extensions > Apps Script, paste this code.
+// - Set SHEET_ID and, optionally, NOTIFY_ADMIN_EMAIL below.
+// - Deploy > New deployment > Web app.
+// - Execute as "Me"; access "Anyone".
+
+const SHEET_ID = ""; // Leave blank to use the bound spreadsheet, or paste the Spreadsheet ID.
+const REGISTRATION_SHEET_NAME = "Registrations";
+const NOTIFY_ADMIN_EMAIL = "info@iwolanddescendants.org";
+
+const HEADERS = [
+  "regId",
+  "requestId",
+  "submittedAt",
+  "memberName",
+  "email",
+  "phone",
+  "category",
+  "regFee",
+  "adults",
+  "children",
+  "days",
+  "cap",
+  "gele",
+  "shirt",
+  "shirtSize",
+  "souvTotal",
+  "mealPref",
+  "allergies",
+  "payChoice",
+  "payNow",
+  "payLater",
+  "zelleRef",
+  "amountDueNow",
+  "amountPayableLater",
+  "paymentStatus"
+];
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const payload = JSON.parse(e.postData.contents);
+    const required = ["memberName", "email", "phone", "category", "submittedAt"];
+    for (const key of required) {
+      if (!payload[key]) throw new Error("Missing required field: " + key);
+    }
+
+    const sheet = getOrCreateSheet();
+    const existingRequestRow = findRequestRow(sheet, payload.requestId);
+    if (existingRequestRow) {
+      return json({
+        status: "success",
+        regId: sheet.getRange(existingRequestRow, 1).getDisplayValue(),
+        duplicate: true
+      });
+    }
+
+    const regId = "IW2027-" + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyyMMdd") +
+      "-" + Utilities.formatString("%04d", Math.floor(Math.random() * 10000));
+    const row = HEADERS.map(header => header === "regId" ? regId :
+      header === "paymentStatus" ? (payload.zelleRef ? "Submitted - Pending Verification" : "Pending Payment") :
+      payload[header] == null ? "" : payload[header]);
+
+    sheet.appendRow(row);
+    const spreadsheetUrl = sheet.getParent().getUrl();
+
+    let emailStatus = "not_sent";
+    try {
+      const subject = "IWOLAND 2027 Registration " + regId;
+      const body = [
+        "Registration ID: " + regId,
+        "Name: " + payload.memberName,
+        "Email: " + payload.email,
+        "Amount Due Now: $" + payload.payNow,
+        "Payment Status: " + (payload.zelleRef ? "Submitted - Pending Verification" : "Pending Payment"),
+        "Spreadsheet: " + spreadsheetUrl
+      ].join("\n");
+      if (payload.email) MailApp.sendEmail(payload.email, subject, body);
+      if (NOTIFY_ADMIN_EMAIL) MailApp.sendEmail(NOTIFY_ADMIN_EMAIL, subject, body);
+      emailStatus = "sent";
+    } catch (emailError) {
+      emailStatus = "failed: " + emailError.message;
+      console.error(emailStatus);
+    }
+
+    return json({ status: "success", regId: regId, emailStatus: emailStatus });
+  } catch (error) {
+    return json({ status: "error", message: error.message });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getOrCreateSheet() {
+  const spreadsheet = SHEET_ID
+    ? SpreadsheetApp.openById(SHEET_ID)
+    : SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = spreadsheet.getSheetByName(REGISTRATION_SHEET_NAME);
+  if (!sheet) sheet = spreadsheet.insertSheet(REGISTRATION_SHEET_NAME);
+
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(HEADERS);
+  } else {
+    const firstRow = sheet.getRange(1, 1, 1, HEADERS.length).getValues()[0];
+    if (firstRow.join("") === "") sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);
+  }
+  sheet.setFrozenRows(1);
+  return sheet;
+}
+
+function findRequestRow(sheet, requestId) {
+  if (!requestId || sheet.getLastRow() < 2) return null;
+  const requestIdColumn = HEADERS.indexOf("requestId") + 1;
+  const values = sheet.getRange(2, requestIdColumn, sheet.getLastRow() - 1, 1).getDisplayValues();
+  for (let i = 0; i < values.length; i++) {
+    if (values[i][0] === String(requestId)) return i + 2;
+  }
+  return null;
+}
+
+function json(data) {
+  return ContentService.createTextOutput(JSON.stringify(data))
+    .setMimeType(ContentService.MimeType.JSON);
+}

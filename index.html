@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Iwoland Descendants Convention 2027 — Registration</title>
+  <style>
+    :root {
+      --primary: #14532d;
+      --primary-light: #166534;
+      --primary-dark: #0c331c;
+      --accent: #b45309;
+      --accent-soft: #fffbeb;
+      --accent-border: #fde68a;
+      --soft-green: #f0fdf4;
+      --border-green: #bbf7d0;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --danger: #b91c1c;
+      --danger-bg: #fef2f2;
+      --danger-border: #fecaca;
+      --radius: 12px;
+      --shadow: 0 12px 32px -4px rgba(15, 23, 42, 0.08), 0 4px 12px -2px rgba(15, 23, 42, 0.04);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px 14px 48px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      max-width: 780px;
+      margin: 0 auto;
+    }
+
+    /* Hero Header */
+    .hero {
+      background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary) 55%, var(--primary-light) 100%);
+      color: #ffffff;
+      padding: 34px 28px 30px;
+      border-radius: 16px 16px 0 0;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+    .hero::after { display: none; }
+    .hero-badge {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+    .hero h1 {
+      margin: 0 0 8px;
+      font-size: clamp(1.35rem, 3.2vw, 1.85rem);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px 20px;
+      font-size: 0.88rem;
+      opacity: 0.95;
+      margin-top: 10px;
+    }
+    .hero-meta span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Main Card */
+    .card {
+      background: var(--card);
+      border: 1px solid #e2e8f0;
+      border-top: none;
+      border-radius: 0 0 16px 16px;
+      padding: 28px 28px 24px;
+      box-shadow: var(--shadow);
+    }
+    @media (max-width: 600px) {
+      .card { padding: 20px 16px; }
+      .hero { padding: 26px 16px; }
+    }
+
+    /* Stepper */
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 28px;
+    }
+    @media (max-width: 580px) {
+      .stepper { grid-template-columns: repeat(2, 1fr); }
+    }
+    .step-tab {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      border: 1.5px solid var(--border);
+      background: #f8fafc;
+      color: var(--muted);
+      border-radius: 10px;
+      font-size: 0.83rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      text-align: left;
+    }
+    .step-tab:hover:not(:disabled) {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    .step-tab .num {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #e2e8f0;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.75rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .step-tab.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+    .step-tab.active .num {
+      background: rgba(255, 255, 255, 0.25);
+      color: #ffffff;
+    }
+    .step-tab.done {
+      background: var(--soft-green);
+      border-color: var(--border-green);
+      color: var(--primary);
+    }
+    .step-tab.done .num {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    /* Panels */
+    .panel {
+      display: none;
+      animation: fadeIn 0.2s ease;
+    }
+    .panel.active { display: block; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .panel-title {
+      margin: 0 0 4px;
+      color: var(--primary);
+      font-size: 1.25rem;
+      font-weight: 700;
+    }
+    .panel-sub {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    /* Form Controls */
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 600px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .field { margin-bottom: 16px; }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #1e293b;
+      margin-bottom: 6px;
+    }
+    label .req { color: var(--danger); }
+    input[type="text"],
+    input[type="email"],
+    input[type="tel"],
+    input[type="number"],
+    select,
+    textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1.5px solid var(--border);
+      border-radius: 9px;
+      font-size: 0.95rem;
+      color: var(--text);
+      background: #ffffff;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(20, 83, 45, 0.12);
+    }
+    input.invalid, select.invalid {
+      border-color: var(--danger);
+      background: #fffafb;
+    }
+    textarea {
+      min-height: 84px;
+      resize: vertical;
+    }
+    .hint {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    /* Days Checkboxes */
+    .days-group {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    @media (max-width: 520px) {
+      .days-group { grid-template-columns: 1fr; }
+    }
+    .day-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      border: 1.5px solid var(--border);
+      border-radius: 9px;
+      cursor: pointer;
+      font-size: 0.88rem;
+      font-weight: 500;
+      user-select: none;
+      transition: all 0.15s;
+    }
+    .day-pill:has(input:checked) {
+      border-color: var(--primary);
+      background: var(--soft-green);
+      color: var(--primary);
+      font-weight: 600;
+    }
+    .day-pill input {
+      accent-color: var(--primary);
+      width: 16px;
+      height: 16px;
+      margin: 0;
+    }
+
+    /* Souvenir Cards */
+    .souvenir-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 16px;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 12px;
+      margin-bottom: 12px;
+      gap: 14px;
+      background: #f8fafc;
+    }
+    @media (max-width: 500px) {
+      .souvenir-item { flex-direction: column; align-items: flex-start; }
+    }
+    .souvenir-info strong {
+      display: block;
+      font-size: 0.98rem;
+      color: var(--text);
+    }
+    .souvenir-info span {
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+    .souvenir-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .qty-stepper {
+      display: inline-flex;
+      align-items: center;
+      border: 1.5px solid var(--border);
+      border-radius: 9px;
+      background: #fff;
+      overflow: hidden;
+    }
+    .qty-btn {
+      width: 34px;
+      height: 36px;
+      border: none;
+      background: #f1f5f9;
+      color: var(--text);
+      font-size: 1.1rem;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 0;
+    }
+    .qty-btn:hover { background: #e2e8f0; }
+    .qty-input {
+      width: 48px !important;
+      border: none !important;
+      text-align: center;
+      font-weight: 700;
+      padding: 6px 2px !important;
+      box-shadow: none !important;
+    }
+    .line-subtotal {
+      min-width: 56px;
+      text-align: right;
+      font-weight: 700;
+      color: var(--primary);
+      font-size: 0.95rem;
+    }
+
+    /* Summary Box */
+    .summary-card {
+      background: #f8fafc;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 18px;
+    }
+    .summary-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 7px 0;
+      font-size: 0.93rem;
+      border-bottom: 1px dashed #cbd5e1;
+    }
+    .summary-row:last-child { border-bottom: none; }
+    .summary-row.total {
+      font-size: 1.18rem;
+      font-weight: 800;
+      color: var(--primary);
+      border-top: 2px solid var(--border-green);
+      border-bottom: none;
+      margin-top: 8px;
+      padding-top: 12px;
+    }
+    .summary-row.later {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    /* Zelle Box */
+    .zelle-box {
+      background: var(--soft-green);
+      border: 1.5px solid var(--border-green);
+      border-radius: 12px;
+      padding: 16px 18px;
+      margin: 18px 0;
+    }
+    .zelle-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .zelle-email {
+      font-size: 1.08rem;
+      font-weight: 800;
+      color: var(--primary);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      word-break: break-all;
+    }
+    .copy-btn {
+      background: #ffffff;
+      border: 1.5px solid var(--primary);
+      color: var(--primary);
+      padding: 5px 12px;
+      border-radius: 7px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: var(--primary); color: #fff; }
+
+    /* Alerts */
+    .alert {
+      padding: 12px 14px;
+      border-radius: 9px;
+      font-size: 0.88rem;
+      margin-top: 14px;
+      display: none;
+    }
+    .alert.error {
+      background: var(--danger-bg);
+      color: var(--danger);
+      border: 1.5px solid var(--danger-border);
+    }
+    .alert.info {
+      background: var(--accent-soft);
+      color: #92400e;
+      border: 1.5px solid var(--accent-border);
+      display: block;
+    }
+
+    /* Buttons */
+    .actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-top: 26px;
+      padding-top: 18px;
+      border-top: 1px solid #e2e8f0;
+    }
+    .btn {
+      padding: 12px 22px;
+      border-radius: 9px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      border: none;
+      cursor: pointer;
+      transition: all 0.15s;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-dark); }
+    .btn-primary:disabled { opacity: 0.65; cursor: not-allowed; }
+    .btn-secondary {
+      background: #e2e8f0;
+      color: #1e293b;
+    }
+    .btn-secondary:hover { background: #cbd5e1; }
+
+    /* Confirmation */
+    .conf-badge {
+      display: inline-block;
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 1.25rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      padding: 8px 20px;
+      border-radius: 999px;
+      margin: 10px 0 18px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .conf-check {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: var(--soft-green);
+      border: 2px solid var(--border-green);
+      color: var(--primary);
+      font-size: 1.8rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 10px;
+    }
+
+    /* Footer */
+    .footer {
+      text-align: center;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 20px;
+    }
+    .live-total-pill {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--primary);
+      background: var(--soft-green);
+      border: 1px solid var(--border-green);
+      padding: 5px 12px;
+      border-radius: 999px;
+    }
+
+    /* Print */
+    @media print {
+      body { background: #fff; padding: 0; }
+      .stepper, .actions, .copy-btn, .footer { display: none !important; }
+      .card { box-shadow: none; border: none; }
+      .hero { border-radius: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="hero" style="background:#ffffff; color:#0f172a; padding:0; border:1px solid #e2e8f0; border-top:6px solid #14532d; border-bottom:1px solid #e2e8f0;">
+      <img src="0CD40DF7-659E-45CE-8D1E-F8F1B3980222.png" alt="Iwoland Descendants Association Indianapolis 2027 — 4th Biennial Iwoland Descendants Convention, Jul 16–18, 2027" style="display:block; width:100%; height:auto; max-height:280px; object-fit:contain; padding:12px 16px 6px;" />
+      <div style="background:#f8fafc; border-top:1px solid #e2e8f0; padding:10px 16px; font-size:0.88rem; color:#334155;">
+        <strong>Garnet Waterfront</strong> · 2930 Waterfront Pkwy W Dr, Indianapolis, IN 46214
+      </div>
+    </header>
+
+    <main class="card">
+      <nav class="stepper" id="stepTabs" aria-label="Registration steps">
+        <button type="button" class="step-tab active" data-step="0">
+          <span class="num">1</span><span>Household</span>
+        </button>
+        <button type="button" class="step-tab" data-step="1">
+          <span class="num">2</span><span>Souvenirs</span>
+        </button>
+        <button type="button" class="step-tab" data-step="2">
+          <span class="num">3</span><span>Catering</span>
+        </button>
+        <button type="button" class="step-tab" data-step="3">
+          <span class="num">4</span><span>Payment</span>
+        </button>
+      </nav>
+
+      <form id="regForm" novalidate>
+        <!-- STEP 1: HOUSEHOLD -->
+        <section class="panel active" data-panel="0">
+          <h2 class="panel-title">Household Registration</h2>
+          <p class="panel-sub">One registration fee covers everyone in your household.</p>
+
+          <div class="grid">
+            <div class="field">
+              <label for="memberName">Primary Member Full Name <span class="req">*</span></label>
+              <input type="text" id="memberName" required placeholder="e.g., Adewale Ogunleye" autocomplete="name" />
+            </div>
+            <div class="field">
+              <label for="email">Email Address <span class="req">*</span></label>
+              <input type="email" id="email" required placeholder="name@example.com" autocomplete="email" />
+              <div class="hint">Confirmation receipt will be sent here.</div>
+            </div>
+          </div>
+
+          <div class="grid">
+            <div class="field">
+              <label for="phone">Phone Number <span class="req">*</span></label>
+              <input type="tel" id="phone" required placeholder="(317) 555-0199" autocomplete="tel" />
+            </div>
+            <div class="field">
+              <label for="category">Membership Category <span class="req">*</span></label>
+              <select id="category" required>
+                <option value="300" data-label="Regular Member">Regular Member — $300</option>
+                <option value="500" data-label="Executive">Executive — $500</option>
+                <option value="500" data-label="Hosting Committee">Hosting Committee — $500</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid">
+            <div class="field">
+              <label for="adults">Adults (18+) <span class="req">*</span></label>
+              <input type="number" id="adults" min="1" max="20" value="1" required />
+            </div>
+            <div class="field">
+              <label for="children">Children (Under 18)</label>
+              <input type="number" id="children" min="0" max="20" value="0" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Convention Days Attending</label>
+            <div class="days-group">
+              <label class="day-pill"><input type="checkbox" id="dayFri" checked /> Friday, July 16</label>
+              <label class="day-pill"><input type="checkbox" id="daySat" checked /> Saturday, July 17</label>
+              <label class="day-pill"><input type="checkbox" id="daySun" checked /> Sunday, July 18</label>
+            </div>
+          </div>
+
+          <div class="alert error" id="step0Error"></div>
+        </section>
+
+        <!-- STEP 2: SOUVENIRS -->
+        <section class="panel" data-panel="1">
+          <h2 class="panel-title">Convention Souvenirs</h2>
+          <p class="panel-sub">Optional commemorative items. You may pay for them now or later.</p>
+
+          <div class="souvenir-item">
+            <div class="souvenir-info">
+              <strong>Men's Convention Cap</strong>
+              <span>$30 each</span>
+            </div>
+            <div class="souvenir-controls">
+              <div class="qty-stepper">
+                <button type="button" class="qty-btn" data-target="qtyCap" data-delta="-1" aria-label="Decrease caps">−</button>
+                <input type="number" id="qtyCap" class="qty-input" min="0" max="50" value="0" />
+                <button type="button" class="qty-btn" data-target="qtyCap" data-delta="1" aria-label="Increase caps">+</button>
+              </div>
+              <span class="line-subtotal" id="subCap">$0</span>
+            </div>
+          </div>
+
+          <div class="souvenir-item">
+            <div class="souvenir-info">
+              <strong>Ladies' Convention Gele</strong>
+              <span>$50 each</span>
+            </div>
+            <div class="souvenir-controls">
+              <div class="qty-stepper">
+                <button type="button" class="qty-btn" data-target="qtyGele" data-delta="-1" aria-label="Decrease gele">−</button>
+                <input type="number" id="qtyGele" class="qty-input" min="0" max="50" value="0" />
+                <button type="button" class="qty-btn" data-target="qtyGele" data-delta="1" aria-label="Increase gele">+</button>
+              </div>
+              <span class="line-subtotal" id="subGele">$0</span>
+            </div>
+          </div>
+
+          <div class="souvenir-item">
+            <div class="souvenir-info">
+              <strong>Convention T-Shirt</strong>
+              <span>$50 each</span>
+            </div>
+            <div class="souvenir-controls">
+              <select id="shirtSize" aria-label="T-Shirt Size" style="width: 84px; padding: 7px 8px;">
+                <option value="S">S</option>
+                <option value="M">M</option>
+                <option value="L" selected>L</option>
+                <option value="XL">XL</option>
+                <option value="2XL">2XL</option>
+                <option value="3XL">3XL</option>
+              </select>
+              <div class="qty-stepper">
+                <button type="button" class="qty-btn" data-target="qtyShirt" data-delta="-1" aria-label="Decrease shirts">−</button>
+                <input type="number" id="qtyShirt" class="qty-input" min="0" max="50" value="0" />
+                <button type="button" class="qty-btn" data-target="qtyShirt" data-delta="1" aria-label="Increase shirts">+</button>
+              </div>
+              <span class="line-subtotal" id="subShirt">$0</span>
+            </div>
+          </div>
+
+          <div class="summary-card" style="margin-top: 16px;">
+            <div class="summary-row" style="font-weight: 700; color: var(--primary);">
+              <span>Souvenirs Subtotal</span>
+              <span id="souvStepTotal">$0</span>
+            </div>
+          </div>
+          <div class="alert error" id="step1Error"></div>
+        </section>
+
+        <!-- STEP 3: CATERING -->
+        <section class="panel" data-panel="2">
+          <h2 class="panel-title">Catering & Dietary Preferences</h2>
+          <p class="panel-sub">Food is included with your household registration fee.</p>
+
+          <div class="field">
+            <label for="mealPref">Primary Household Meal Preference</label>
+            <select id="mealPref">
+              <option value="Regular">Regular</option>
+              <option value="Vegetarian">Vegetarian</option>
+              <option value="Vegan">Vegan</option>
+              <option value="Halal">Halal</option>
+              <option value="Other">Other (specify below)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="allergies">Food Allergies / Mixed Household Meal Notes</label>
+            <textarea id="allergies" placeholder="Optional: list any food allergies (e.g., peanuts, shellfish) or mixed dietary preferences within your household."></textarea>
+          </div>
+        </section>
+
+        <!-- STEP 4: PAYMENT & REVIEW -->
+        <section class="panel" data-panel="3">
+          <h2 class="panel-title">Review & Zelle Payment</h2>
+          <p class="panel-sub">Review your household registration and confirm payment preference.</p>
+
+          <div class="summary-card">
+            <div class="summary-row"><span>Applicant</span><strong id="revName">—</strong></div>
+            <div class="summary-row"><span>Household</span><strong id="revHousehold">1 Adult, 0 Children</strong></div>
+            <div class="summary-row"><span>Category</span><strong id="revCategory">Regular Member</strong></div>
+            <div class="summary-row"><span>Registration Fee</span><strong id="sumReg">$300</strong></div>
+            <div class="summary-row"><span>Souvenirs (<span id="revSouvDesc">None</span>)</span><strong id="sumSouv">$0</strong></div>
+            <div class="summary-row"><span>Food / Catering</span><strong>Included</strong></div>
+            <div class="summary-row total"><span>Amount to Pay Now</span><span id="payNow">$300</span></div>
+            <div class="summary-row later" id="payLaterRow" style="display: none;">
+              <span>Souvenirs Payable Later</span>
+              <span id="payLater">$0</span>
+            </div>
+          </div>
+
+          <div class="field" id="payChoiceField">
+            <label for="souvenirPayChoice">Souvenir Payment Choice</label>
+            <select id="souvenirPayChoice">
+              <option value="later">Pay registration now, souvenirs later</option>
+              <option value="now">Pay registration and souvenirs now</option>
+            </select>
+          </div>
+
+          <div class="zelle-box">
+            <div class="zelle-header">
+              <div>
+                <div style="font-size: 0.82rem; font-weight: 600; color: #166534;">Send Zelle payment to:</div>
+                <div class="email" id="zelleEmail">info.iwoland@gmail.com</div>
+              </div>
+              <button type="button" class="copy-btn" id="copyZelleBtn">Copy Email</button>
+            </div>
+            <div style="font-size: 0.86rem; color: #1e293b;">
+              Verify the recipient in your banking app before sending funds. Include your full name and <strong>"IWOLAND 2027"</strong> in the memo. Zelle transfers are verified manually by the association treasurer.
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="zelleRef">Zelle Transaction Reference (Optional)</label>
+            <input type="text" id="zelleRef" placeholder="e.g., ZEL-123456 (leave blank if paying later)" />
+          </div>
+
+          <div class="alert error" id="errorBox"></div>
+        </section>
+
+        <!-- STEP 5: CONFIRMATION -->
+        <section class="panel" data-panel="4" style="text-align: center; padding: 12px 0;">
+          <div class="conf-check">✓</div>
+          <h2 class="panel-title" id="confTitle">Registration Submitted!</h2>
+          <p class="panel-sub" style="margin-bottom: 4px;">Your official registration ID is:</p>
+          <div class="conf-badge" id="confRegId">IW2027-0001</div>
+
+          <div class="summary-card" style="text-align: left; max-width: 520px; margin: 0 auto 18px;">
+            <div class="summary-row"><span>Applicant</span><strong id="confName">—</strong></div>
+            <div class="summary-row"><span>Email</span><strong id="confEmail">—</strong></div>
+            <div class="summary-row"><span>Amount Due Now</span><strong id="confDueNow">$300</strong></div>
+            <div class="summary-row later" id="confLaterRow" style="display: none;">
+              <span>Payable Later</span><strong id="confPayLater">$0</strong>
+            </div>
+            <div class="summary-row"><span>Payment Status</span><strong id="confStatus">Pending</strong></div>
+          </div>
+
+          <div class="alert info" id="confModeNote">
+            Confirmation details have been sent to your email and <strong>info@iwolanddescendants.org</strong>.
+          </div>
+
+          <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 20px;">
+            <button type="button" class="btn btn-primary" onclick="window.print()">Print / Save PDF</button>
+            <button type="button" class="btn btn-secondary" id="exportLocalBtn" style="display: none;">Download Local Registrations</button>
+            <button type="button" class="btn btn-secondary" id="newRegBtn">Register Another Household</button>
+          </div>
+        </section>
+
+        <!-- NAVIGATION ACTIONS -->
+        <div class="actions" id="navActions">
+          <button type="button" class="btn btn-secondary" id="prevBtn" style="visibility: hidden;">← Back</button>
+          <span class="live-total-pill" id="livePill">Total Due: $300</span>
+          <div>
+            <button type="button" class="btn btn-primary" id="nextBtn">Next →</button>
+            <button type="submit" class="btn btn-primary" id="submitBtn" style="display: none;">Submit Registration</button>
+          </div>
+        </div>
+      </form>
+    </main>
+
+    <footer class="footer">
+      IWOLAND DESCENDANTS ASSOCIATION, INC. · 2027 Convention Registration Portal
+    </footer>
+  </div>
+
+  <script>
+    /**
+     * ============================================================
+     *  CONFIGURATION — Paste your Google Apps Script Web App URL
+     *  (Leave empty "" to test safely in local preview mode.)
+     * ============================================================
+     */
+    const API_URL = "";
+    const ZELLE_EMAIL = "info.iwoland@gmail.com";
+    const ADMIN_EMAIL = "info@iwolanddescendants.org";
+    const PRICES = { cap: 30, gele: 50, shirt: 50 };
+    const LOCAL_STORAGE_KEY = "iw2027_local_registrations";
+
+    let currentStep = 0;
+    const tabs = document.querySelectorAll(".step-tab");
+    const panels = document.querySelectorAll(".panel");
+    const prevBtn = document.getElementById("prevBtn");
+    const nextBtn = document.getElementById("nextBtn");
+    const submitBtn = document.getElementById("submitBtn");
+    const errorBox = document.getElementById("errorBox");
+    const step0Error = document.getElementById("step0Error");
+
+    function getValues() {
+      const catEl = document.getElementById("category");
+      const regFee = Number(catEl.value) || 300;
+      const categoryLabel = catEl.options[catEl.selectedIndex].dataset.label || "Regular Member";
+      const cap = Math.max(0, parseInt(document.getElementById("qtyCap").value, 10) || 0);
+      const gele = Math.max(0, parseInt(document.getElementById("qtyGele").value, 10) || 0);
+      const shirt = Math.max(0, parseInt(document.getElementById("qtyShirt").value, 10) || 0);
+      const shirtSize = document.getElementById("shirtSize").value;
+      const souvTotal = (cap * PRICES.cap) + (gele * PRICES.gele) + (shirt * PRICES.shirt);
+      const payChoice = document.getElementById("souvenirPayChoice").value;
+      const payNow = payChoice === "now" ? regFee + souvTotal : regFee;
+      const payLater = payChoice === "later" ? souvTotal : 0;
+      const adults = Math.max(1, parseInt(document.getElementById("adults").value, 10) || 1);
+      const children = Math.max(0, parseInt(document.getElementById("children").value, 10) || 0);
+      const days = [
+        document.getElementById("dayFri").checked ? "Fri Jul 16" : "",
+        document.getElementById("daySat").checked ? "Sat Jul 17" : "",
+        document.getElementById("daySun").checked ? "Sun Jul 18" : ""
+      ].filter(Boolean).join(", ");
+
+      return {
+        memberName: document.getElementById("memberName").value.trim(),
+        email: document.getElementById("email").value.trim(),
+        phone: document.getElementById("phone").value.trim(),
+        category: categoryLabel,
+        regFee,
+        adults,
+        children,
+        days: days || "All Days",
+        cap,
+        gele,
+        shirt,
+        shirtSize,
+        souvTotal,
+        mealPref: document.getElementById("mealPref").value,
+        allergies: document.getElementById("allergies").value.trim(),
+        payChoice,
+        payNow,
+        payLater,
+        zelleRef: document.getElementById("zelleRef").value.trim()
+      };
+    }
+
+    function updateTotals() {
+      const v = getValues();
+
+      // Souvenir row subtotals
+      document.getElementById("subCap").textContent = `$${v.cap * PRICES.cap}`;
+      document.getElementById("subGele").textContent = `$${v.gele * PRICES.gele}`;
+      document.getElementById("subShirt").textContent = `$${v.shirt * PRICES.shirt}`;
+      document.getElementById("souvStepTotal").textContent = `$${v.souvTotal}`;
+
+      // Review panel
+      document.getElementById("revName").textContent = v.memberName || "—";
+      document.getElementById("revHousehold").textContent =
+        `${v.adults} Adult${v.adults > 1 ? "s" : ""}, ${v.children} Child${v.children === 1 ? "" : "ren"}`;
+      document.getElementById("revCategory").textContent = v.category;
+
+      const items = [];
+      if (v.cap > 0) items.push(`${v.cap} Cap`);
+      if (v.gele > 0) items.push(`${v.gele} Gele`);
+      if (v.shirt > 0) items.push(`${v.shirt} T-Shirt (${v.shirtSize})`);
+      document.getElementById("revSouvDesc").textContent = items.length ? items.join(", ") : "None";
+
+      document.getElementById("sumReg").textContent = `$${v.regFee}`;
+      document.getElementById("sumSouv").textContent = `$${v.souvTotal}`;
+      document.getElementById("payNow").textContent = `$${v.payNow}`;
+      document.getElementById("payLater").textContent = `$${v.payLater}`;
+      document.getElementById("payLaterRow").style.display = v.payLater > 0 ? "flex" : "none";
+      document.getElementById("payChoiceField").style.display = v.souvTotal > 0 ? "block" : "none";
+      document.getElementById("livePill").textContent = `Due Now: $${v.payNow}`;
+    }
+
+    function validateStep0() {
+      step0Error.style.display = "none";
+      const nameEl = document.getElementById("memberName");
+      const emailEl = document.getElementById("email");
+      const phoneEl = document.getElementById("phone");
+      [nameEl, emailEl, phoneEl].forEach(el => el.classList.remove("invalid"));
+
+      const errors = [];
+      if (!nameEl.value.trim()) { nameEl.classList.add("invalid"); errors.push("Primary Member Full Name"); }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailEl.value.trim())) { emailEl.classList.add("invalid"); errors.push("valid Email Address"); }
+      if (!phoneEl.value.trim()) { phoneEl.classList.add("invalid"); errors.push("Phone Number"); }
+
+      if (errors.length) {
+        step0Error.textContent = "Please provide: " + errors.join(", ") + ".";
+        step0Error.style.display = "block";
+        return false;
+      }
+      return true;
+    }
+
+    function showStep(index) {
+      if (index > 0 && currentStep === 0 && !validateStep0()) return;
+      currentStep = index;
+      updateTotals();
+
+      panels.forEach((p, i) => p.classList.toggle("active", i === index));
+      tabs.forEach((t, i) => {
+        t.classList.toggle("active", i === index);
+        t.classList.toggle("done", i < index && index < 4);
+        t.disabled = index === 4;
+      });
+
+      const navActions = document.getElementById("navActions");
+      if (index === 4) {
+        navActions.style.display = "none";
+      } else {
+        navActions.style.display = "flex";
+        prevBtn.style.visibility = index > 0 ? "visible" : "hidden";
+        nextBtn.style.display = index < 3 ? "inline-flex" : "none";
+        submitBtn.style.display = index === 3 ? "inline-flex" : "none";
+      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    // Event bindings
+    tabs.forEach(tab => tab.addEventListener("click", () => {
+      const target = Number(tab.dataset.step);
+      if (currentStep < 4) showStep(target);
+    }));
+    prevBtn.addEventListener("click", () => showStep(currentStep - 1));
+    nextBtn.addEventListener("click", () => showStep(currentStep + 1));
+
+    document.querySelectorAll(".qty-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const input = document.getElementById(btn.dataset.target);
+        const next = Math.max(0, (parseInt(input.value, 10) || 0) + Number(btn.dataset.delta));
+        input.value = next;
+        updateTotals();
+      });
+    });
+
+    ["memberName", "category", "adults", "children", "qtyCap", "qtyGele", "qtyShirt", "shirtSize", "souvenirPayChoice"].forEach(id => {
+      document.getElementById(id).addEventListener("input", updateTotals);
+      document.getElementById(id).addEventListener("change", updateTotals);
+    });
+
+    document.getElementById("copyZelleBtn").addEventListener("click", () => {
+      navigator.clipboard?.writeText(ZELLE_EMAIL).then(() => {
+        const btn = document.getElementById("copyZelleBtn");
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = "Copy Email"; }, 1800);
+      });
+    });
+
+    document.getElementById("newRegBtn").addEventListener("click", () => {
+      document.getElementById("regForm").reset();
+      updateTotals();
+      showStep(0);
+    });
+
+    function saveLocalSubmission(payload, regId) {
+      let registrations = [];
+      try {
+        registrations = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEY) || "[]");
+        if (!Array.isArray(registrations)) registrations = [];
+      } catch {
+        registrations = [];
+      }
+      registrations.push({ ...payload, regId, storageStatus: "local_only" });
+      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(registrations));
+    }
+
+    function csvEscape(value) {
+      let text = value == null ? "" : String(value);
+      if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+      return `"${text.replace(/"/g, '""')}"`;
+    }
+
+    document.getElementById("exportLocalBtn").addEventListener("click", () => {
+      let registrations = [];
+      try {
+        registrations = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEY) || "[]");
+      } catch {
+        registrations = [];
+      }
+      if (!registrations.length) return;
+
+      const columns = Object.keys(registrations.reduce((all, item) => Object.assign(all, item), {}));
+      const rows = [columns.map(csvEscape).join(","), ...registrations.map(item =>
+        columns.map(column => csvEscape(item[column])).join(",")
+      )];
+      const blob = new Blob([rows.join("\r\n")], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "iwoland-2027-local-registrations.csv";
+      link.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById("regForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!validateStep0()) { showStep(0); return; }
+
+      errorBox.style.display = "none";
+      const v = getValues();
+      const adultsEl = document.getElementById("adults");
+      const quantityEls = ["qtyCap", "qtyGele", "qtyShirt"].map(id => document.getElementById(id));
+      if (Number(adultsEl.value) < 1 || quantityEls.some(el => Number(el.value) < 0 || Number(el.value) > 50)) {
+        if (Number(adultsEl.value) < 1) {
+          step0Error.textContent = "Adults must be at least 1.";
+          step0Error.style.display = "block";
+          showStep(0);
+        } else {
+          document.getElementById("step1Error").textContent = "Souvenir quantities must be between 0 and 50.";
+          document.getElementById("step1Error").style.display = "block";
+          showStep(1);
+        }
+        return;
+      }
+      const payload = {
+        ...v,
+        amountDueNow: v.payNow,
+        amountPayableLater: v.payLater,
+        adminEmail: ADMIN_EMAIL,
+        submittedAt: new Date().toISOString(),
+        requestId: (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
+      };
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Submitting…";
+
+      try {
+        let regId = "";
+        let isDemo = false;
+        let emailStatus = "";
+
+        if (!API_URL || !API_URL.startsWith("https://")) {
+          regId = `IW2027-LOCAL-${String(Math.floor(1000 + Math.random() * 9000))}`;
+          isDemo = true;
+          saveLocalSubmission(payload, regId);
+        } else {
+          const res = await fetch(API_URL, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json().catch(() => null);
+          if (!res.ok || !data) throw new Error("The storage service returned an invalid response.");
+          if (data.status !== "success") {
+            throw new Error(data.message || "Unable to complete registration.");
+          }
+          regId = data.regId;
+          emailStatus = data.emailStatus || "";
+        }
+
+        document.getElementById("confRegId").textContent = regId;
+        document.getElementById("confName").textContent = v.memberName;
+        document.getElementById("confEmail").textContent = v.email;
+        document.getElementById("confDueNow").textContent = `$${v.payNow}`;
+        document.getElementById("confPayLater").textContent = `$${v.payLater}`;
+        document.getElementById("confLaterRow").style.display = v.payLater > 0 ? "flex" : "none";
+        document.getElementById("confStatus").textContent = isDemo
+          ? "Local only — not sent to Google Sheets"
+          : (v.zelleRef ? "Payment Submitted (Pending Verification)" : "Pending Payment");
+        document.getElementById("confTitle").textContent = isDemo ? "Registration Saved Locally" : "Registration Submitted!";
+        document.getElementById("exportLocalBtn").style.display = isDemo ? "inline-flex" : "none";
+
+        const note = document.getElementById("confModeNote");
+        if (isDemo) {
+          note.innerHTML = `<strong>Not sent to the association:</strong> this submission is saved only in this browser. Configure and paste the deployed Google Apps Script Web App URL into <code>API_URL</code> before accepting registrations for shared reconciliation.`;
+        } else if (emailStatus && emailStatus !== "sent") {
+          note.innerHTML = `Registration saved successfully, but automated email notification <strong>did not complete</strong>. Keep the registration ID for follow-up.`;
+        } else {
+          note.innerHTML = `A confirmation email has been sent to <strong>${v.email}</strong> and <strong>${ADMIN_EMAIL}</strong>.`;
+        }
+
+        showStep(4);
+      } catch (err) {
+        errorBox.textContent = "Submission error: " + err.message;
+        errorBox.style.display = "block";
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Submit Registration";
+      }
+    });
+
+    updateTotals();
+  </script>
+</body>
+</html>
