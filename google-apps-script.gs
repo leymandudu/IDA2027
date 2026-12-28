@@ -304,9 +304,13 @@ function memberDelete(payload) {
   lock.waitLock(10000);
   try {
     const auth = getAuthorizedMemberRow(payload);
-    movePaymentProofToCancelled(auth);
     const statusColumn = getHeaderColumn(auth.sheet, "registrationStatus");
+    const previousStatus = String(auth.sheet.getRange(auth.row, statusColumn).getDisplayValue()).trim() || "Active";
+    if (previousStatus === "Cancelled") {
+      return { status: "success", regId: payload.regId, alreadyCancelled: true };
+    }
     auth.sheet.getRange(auth.row, statusColumn).setValue("Cancelled");
+    movePaymentProof(auth, CANCELLED_PROOF_FOLDER_ID);
     appendAudit(payload.regId, "member", "delete", "registrationStatus: Cancelled",
       "Member requested cancellation");
     return { status: "success", regId: payload.regId };
@@ -317,7 +321,7 @@ function memberDelete(payload) {
   }
 }
 
-function movePaymentProofToCancelled(auth) {
+function movePaymentProof(auth, destinationFolderId) {
   const proofUrlColumn = getHeaderColumn(auth.sheet, "paymentProofUrl");
   const proofUrl = String(auth.sheet.getRange(auth.row, proofUrlColumn).getDisplayValue()).trim();
   if (!proofUrl) return;
@@ -329,13 +333,18 @@ function movePaymentProofToCancelled(auth) {
   if (!fileId) return;
   try {
     const file = DriveApp.getFileById(fileId);
-    const cancelledFolder = DriveApp.getFolderById(CANCELLED_PROOF_FOLDER_ID);
+    const destinationFolder = DriveApp.getFolderById(destinationFolderId);
+    let alreadyInDestination = false;
+    const matchingFiles = destinationFolder.getFilesByName(file.getName());
+    while (matchingFiles.hasNext()) {
+      if (matchingFiles.next().getId() === file.getId()) alreadyInDestination = true;
+    }
     const parents = file.getParents();
     while (parents.hasNext()) {
       const parent = parents.next();
-      if (parent.getId() !== CANCELLED_PROOF_FOLDER_ID) parent.removeFile(file);
+      if (parent.getId() !== destinationFolderId) parent.removeFile(file);
     }
-    cancelledFolder.addFile(file);
+    if (!alreadyInDestination) destinationFolder.addFile(file);
   } catch (error) {
     appendAudit(auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "regId")).getDisplayValue(),
       "system", "proof-move-error", "", error.message);
@@ -370,9 +379,19 @@ function memberUpdate(payload) {
         !["Active", "Cancelled"].includes(payload.registrationStatus)) {
       throw new Error("Invalid registration status.");
     }
+    const statusColumn = getHeaderColumn(auth.sheet, "registrationStatus");
+    const previousStatus = String(auth.sheet.getRange(auth.row, statusColumn).getDisplayValue()).trim() || "Active";
+    let statusChange = null;
     if (payload.registrationStatus !== undefined) {
-      const statusColumn = getHeaderColumn(auth.sheet, "registrationStatus");
       auth.sheet.getRange(auth.row, statusColumn).setValue(payload.registrationStatus);
+      if (previousStatus !== payload.registrationStatus) {
+        statusChange = "registrationStatus: " + previousStatus + " -> " + payload.registrationStatus;
+        if (payload.registrationStatus === "Cancelled") {
+          movePaymentProof(auth, CANCELLED_PROOF_FOLDER_ID);
+        } else if (payload.registrationStatus === "Active") {
+          movePaymentProof(auth, PAYMENT_PROOF_FOLDER_ID);
+        }
+      }
     }
     if (payload.category && !SERVER_CATEGORY_FEES[payload.category]) throw new Error("Invalid membership category.");
     if (payload.category) {
@@ -418,7 +437,8 @@ function memberUpdate(payload) {
         changes.push(field + ": " + before + " -> " + after);
       }
     });
-    appendAudit(payload.regId, "member", "update", changes.join("; "), "Member self-update");
+    const auditChanges = [statusChange, changes.join("; ")].filter(Boolean).join("; ");
+    appendAudit(payload.regId, "member", "update", auditChanges, "Member self-update");
     return { status: "success", changes: changes };
   } catch (error) {
     return { status: "error", message: error.message };
