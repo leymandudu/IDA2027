@@ -480,7 +480,7 @@ function paymentUpload(payload) {
   }
 }
 
-const UPLOAD_CHUNK_BYTES = 64 * 1024;
+const UPLOAD_CHUNK_BYTES = 8 * 1024;
 
 function paymentUploadChunk(payload) {
   try {
@@ -490,7 +490,7 @@ function paymentUploadChunk(payload) {
     }
     if (!/^[A-Za-z0-9_-]{8,80}$/.test(payload.uploadId)) throw new Error("Invalid upload key.");
     const index = Number(payload.index);
-    if (!Number.isInteger(index) || index < 0 || index > 32) throw new Error("Invalid upload chunk index.");
+    if (!Number.isInteger(index) || index < 0 || index > 127) throw new Error("Invalid upload chunk index.");
     const cache = CacheService.getScriptCache();
     cache.put("proof:" + hashValue(payload.uploadId + "|" + payload.regId) + ":" + index, payload.chunkBase64, 600);
     cache.put("proofmeta:" + hashValue(payload.uploadId + "|" + payload.regId),
@@ -512,7 +512,7 @@ function paymentUploadFinalize(payload) {
     const meta = JSON.parse(cache.get("proofmeta:" + uploadHash) || "{}");
     if (!ALLOWED_PROOF_TYPES.includes(payload.mimeType || meta.mimeType)) throw new Error("Only PDF, JPG, and PNG files are allowed.");
     const totalChunks = Number(payload.totalChunks);
-    if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 32) throw new Error("Invalid upload.");
+    if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 128) throw new Error("Invalid upload.");
     const bytes = [];
     for (let i = 0; i < totalChunks; i++) {
       const chunk = cache.get("proof:" + uploadHash + ":" + i);

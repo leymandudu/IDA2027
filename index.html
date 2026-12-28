@@ -1425,7 +1425,7 @@
       const uploadId = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`).replace(/-/g, "").slice(0, 24);
       const buffer = await file.arrayBuffer();
       const bytes = new Uint8Array(buffer);
-      const chunkSize = 64 * 1024;
+      const chunkSize = 8 * 1024;
       const totalChunks = Math.ceil(bytes.length / chunkSize);
       const base64Chunk = bytesArray => {
         let binary = "";
