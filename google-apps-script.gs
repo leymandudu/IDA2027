@@ -51,6 +51,8 @@ function routePayload(payload) {
   if (payload.action === "memberLookup") return memberLookup(payload);
   if (payload.action === "memberUpdate") return memberUpdate(payload);
   if (payload.action === "paymentUpload") return paymentUpload(payload);
+  if (payload.action === "paymentUploadChunk") return paymentUploadChunk(payload);
+  if (payload.action === "paymentUploadFinalize") return paymentUploadFinalize(payload);
   if (payload.action === "adminList") return adminList(payload);
   if (payload.action === "adminUpdate") return adminUpdate(payload);
   return { status: "error", message: "Unknown action." };
@@ -400,6 +402,69 @@ function paymentUpload(payload) {
     }
     appendAudit(payload.regId, "member", "payment-upload", "paymentStatusDetail: Pending Verification", payload.fileName);
     return { status: "success", fileUrl: url };
+  } catch (error) {
+    return { status: "error", message: error.message };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+const UPLOAD_CHUNK_BYTES = 64 * 1024;
+
+function paymentUploadChunk(payload) {
+  try {
+    getAuthorizedMemberRow(payload);
+    if (!payload.uploadId || payload.index === undefined || payload.chunkBase64 == null) {
+      throw new Error("Invalid upload chunk.");
+    }
+    if (!/^[A-Za-z0-9_-]{8,80}$/.test(payload.uploadId)) throw new Error("Invalid upload key.");
+    const index = Number(payload.index);
+    if (!Number.isInteger(index) || index < 0 || index > 32) throw new Error("Invalid upload chunk index.");
+    const cache = CacheService.getScriptCache();
+    cache.put("proof:" + hashValue(payload.uploadId + "|" + payload.regId) + ":" + index, payload.chunkBase64, 600);
+    cache.put("proofmeta:" + hashValue(payload.uploadId + "|" + payload.regId),
+      JSON.stringify({ fileName: payload.fileName || "", mimeType: payload.mimeType || "", totalChunks: Number(payload.totalChunks) || 0 }),
+      600);
+    return { status: "success", index: index };
+  } catch (error) {
+    return { status: "error", message: error.message };
+  }
+}
+
+function paymentUploadFinalize(payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const auth = getAuthorizedMemberRow(payload);
+    const uploadHash = hashValue(payload.uploadId + "|" + payload.regId);
+    const cache = CacheService.getScriptCache();
+    const meta = JSON.parse(cache.get("proofmeta:" + uploadHash) || "{}");
+    if (!ALLOWED_PROOF_TYPES.includes(payload.mimeType || meta.mimeType)) throw new Error("Only PDF, JPG, and PNG files are allowed.");
+    const totalChunks = Number(payload.totalChunks);
+    if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 32) throw new Error("Invalid upload.");
+    const bytes = [];
+    for (let i = 0; i < totalChunks; i++) {
+      const chunk = cache.get("proof:" + uploadHash + ":" + i);
+      if (chunk == null) throw new Error("Upload is incomplete.");
+      Array.prototype.push.apply(bytes, Utilities.base64Decode(chunk));
+    }
+    if (bytes.length > 1024 * 1024) throw new Error("Payment proof must be 1 MB or smaller.");
+
+    let folder = DriveApp.getFoldersByName("IDA2027 Payment Proofs");
+    const proofFolder = folder.hasNext() ? folder.next() : DriveApp.createFolder("IDA2027 Payment Proofs");
+    const fileName = payload.fileName || meta.fileName || "payment-proof";
+    const file = proofFolder.createFile(Utilities.newBlob(bytes, payload.mimeType || meta.mimeType, payload.regId + "-" + fileName));
+
+    auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofName")).setValue(fileName);
+    auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofUrl")).setValue(file.getUrl());
+    auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatusDetail")).setValue("Pending Verification");
+    if (payload.paidAmount !== undefined && payload.paidAmount !== null && payload.paidAmount !== "") {
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paidAmount")).setValue(Number(payload.paidAmount));
+    }
+    appendAudit(payload.regId, "member", "payment-upload", "paymentStatusDetail: Pending Verification", fileName);
+    for (let i = 0; i < totalChunks; i++) cache.remove("proof:" + uploadHash + ":" + i);
+    cache.remove("proofmeta:" + uploadHash);
+    return { status: "success", fileUrl: file.getUrl() };
   } catch (error) {
     return { status: "error", message: error.message };
   } finally {

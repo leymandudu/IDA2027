@@ -859,9 +859,16 @@
           <div id="portalUpdateResult" class="alert info" style="display:none;"></div>
           <hr />
           <h3>Payment confirmation</h3>
-          <p class="panel-sub">Use the secure upload page for PDF, JPG, or PNG files up to 5 MB.</p>
-          <button type="button" class="btn btn-primary" id="proofUploadBtn">Open payment upload page</button>
-          <a id="proofUploadLink" href="#" style="display:inline-block;margin-top:10px;color:#14532d;font-weight:700;">Direct payment upload link</a>
+          <p class="panel-sub">Upload a PDF, JPG, or PNG file up to 1 MB directly in this app.</p>
+          <div class="field">
+            <label for="proofFile">Payment confirmation</label>
+            <input type="file" id="proofFile" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" />
+          </div>
+          <div class="field">
+            <label for="paidAmount">Amount paid (optional)</label>
+            <input type="number" id="paidAmount" min="0" step="0.01" />
+          </div>
+          <button type="button" class="btn btn-primary" id="proofUploadBtn">Upload payment confirmation</button>
           <div id="proofResult" class="alert info" style="display:none;"></div>
         </div>
       </section>
@@ -1306,26 +1313,82 @@
       }
     });
 
-    document.getElementById("proofUploadBtn").addEventListener("click", async () => {
+    async function uploadPaymentProof() {
       const result = document.getElementById("proofResult");
       result.style.display = "none";
+      const file = document.getElementById("proofFile").files[0];
+      if (!file) {
+        result.textContent = "Select a PDF, JPG, or PNG file.";
+        result.style.display = "block";
+        return;
+      }
+      if (file.size > 1024 * 1024) {
+        result.textContent = "File must be 1 MB or smaller.";
+        result.style.display = "block";
+        return;
+      }
+      const allowedTypes = ["application/pdf", "image/jpeg", "image/png"];
+      if (!allowedTypes.includes(file.type)) {
+        result.textContent = "Only PDF, JPG, and PNG files are allowed.";
+        result.style.display = "block";
+        return;
+      }
       const credentials = portalCredentials();
-      const params = new URLSearchParams({ page: "paymentUpload", regId: credentials.regId, email: credentials.email });
-      window.location.assign(API_URL + "?" + params.toString());
-    });
+      const uploadId = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`).replace(/-/g, "").slice(0, 24);
+      const buffer = await file.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+      const chunkSize = 64 * 1024;
+      const totalChunks = Math.ceil(bytes.length / chunkSize);
+      const base64Chunk = bytesArray => {
+        let binary = "";
+        const blockSize = 0x8000;
+        for (let i = 0; i < bytesArray.length; i += blockSize) {
+          binary += String.fromCharCode(...bytesArray.subarray(i, i + blockSize));
+        }
+        return btoa(binary);
+      };
+      try {
+        for (let index = 0; index < totalChunks; index++) {
+          const chunk = bytes.subarray(index * chunkSize, Math.min((index + 1) * chunkSize, bytes.length));
+          const data = await submitViaJsonp({
+            action: "paymentUploadChunk",
+            ...credentials,
+            uploadId,
+            index,
+            totalChunks,
+            fileName: file.name,
+            mimeType: file.type,
+            chunkBase64: base64Chunk(chunk)
+          });
+          if (data.status !== "success") throw new Error(data.message || "Upload chunk failed.");
+        }
+        const data = await submitViaJsonp({
+          action: "paymentUploadFinalize",
+          ...credentials,
+          uploadId,
+          totalChunks,
+          fileName: file.name,
+          mimeType: file.type,
+          paidAmount: document.getElementById("paidAmount").value
+        });
+        if (data.status !== "success") throw new Error(data.message || "Upload failed.");
+        result.textContent = "Payment confirmation uploaded. Status: Pending Verification.";
+        result.style.display = "block";
+      } catch (err) {
+        result.textContent = err.message;
+        result.style.display = "block";
+      }
+    }
 
-    document.getElementById("portalLookupBtn").addEventListener("click", () => {
-      const credentials = portalCredentials();
-      const params = new URLSearchParams({ page: "paymentUpload", regId: credentials.regId, email: credentials.email });
-      document.getElementById("proofUploadLink").href = API_URL + "?" + params.toString();
-    });
+    document.getElementById("proofUploadBtn").addEventListener("click", uploadPaymentProof);
 
     document.getElementById("confUploadProofBtn").addEventListener("click", () => {
       const regId = document.getElementById("confRegId").textContent.trim();
       const email = document.getElementById("confEmail").textContent.trim();
       if (!/^IDA2027-\d+$/.test(regId) || !email) return;
-      const params = new URLSearchParams({ page: "paymentUpload", regId: regId, email: email });
-      window.location.assign(API_URL + "?" + params.toString());
+      document.getElementById("portalRegId").value = regId;
+      document.getElementById("portalEmail").value = email;
+      document.getElementById("memberPortal").scrollIntoView({ behavior: "smooth" });
     });
 
     document.getElementById("regForm").addEventListener("submit", async (e) => {
