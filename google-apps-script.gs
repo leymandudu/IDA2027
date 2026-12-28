@@ -71,13 +71,48 @@ function paymentUploadPage(parameters) {
 <style>body{font-family:Arial,sans-serif;background:#f1f5f9;margin:0;padding:24px;color:#0f172a}.card{max-width:620px;margin:auto;background:#fff;border-radius:12px;padding:24px}.field{margin-bottom:14px}label{display:block;font-weight:bold;margin-bottom:6px}input{box-sizing:border-box;width:100%;padding:10px;border:1px solid #94a3b8;border-radius:8px}button{padding:10px 14px;border:0;border-radius:8px;background:#14532d;color:white;font-weight:bold}.hint{color:#475569;font-size:.9rem}</style>
 </head><body><div class="card"><h1>Payment Confirmation Upload</h1>
 <p class="hint">Upload a PDF, JPG, or PNG file no larger than 5 MB.</p>
-<form action="${ScriptApp.getService().getUrl()}" method="post" enctype="multipart/form-data">
-<input type="hidden" name="action" value="paymentHtmlUpload">
-<div class="field"><label for="regId">Registration ID</label><input id="regId" name="regId" value="${prefilledRegId}" required></div>
-<div class="field"><label for="email">Email</label><input id="email" name="email" type="email" value="${prefilledEmail}" required></div>
-<div class="field"><label for="proofFile">Payment confirmation</label><input id="proofFile" name="proofFile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required></div>
-<div class="field"><label for="paidAmount">Amount paid (optional)</label><input id="paidAmount" name="paidAmount" type="number" min="0" step="0.01"></div>
-<button type="submit">Upload confirmation</button></form></div></body></html>`;
+<form id="uploadForm">
+<div class="field"><label for="regId">Registration ID</label><input id="regId" value="${prefilledRegId}" required></div>
+<div class="field"><label for="email">Email</label><input id="email" type="email" value="${prefilledEmail}" required></div>
+<div class="field"><label for="proofFile">Payment confirmation</label><input id="proofFile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required></div>
+<div class="field"><label for="paidAmount">Amount paid (optional)</label><input id="paidAmount" type="number" min="0" step="0.01"></div>
+<button id="submitButton" type="submit">Upload confirmation</button></form>
+<p id="message" role="status"></p></div>
+<script>
+var form = document.getElementById("uploadForm");
+var button = document.getElementById("submitButton");
+var message = document.getElementById("message");
+function field(id) { return document.getElementById(id).value.trim(); }
+function finish(text, ok) {
+  message.textContent = text;
+  message.style.color = ok ? "#14532d" : "#b91c1c";
+  button.disabled = ok;
+}
+form.addEventListener("submit", function (event) {
+  event.preventDefault();
+  var file = document.getElementById("proofFile").files[0];
+  if (!file) return finish("Please choose a file.", false);
+  if (file.size > 5 * 1024 * 1024) return finish("The file must be 5 MB or smaller.", false);
+  button.disabled = true;
+  message.style.color = "#475569";
+  message.textContent = "Uploading, please wait...";
+  var reader = new FileReader();
+  reader.onerror = function () { finish("Could not read the file.", false); };
+  reader.onload = function () {
+    google.script.run
+      .withSuccessHandler(function (result) {
+        if (result.status === "success") finish("Uploaded. Status: Pending Verification.", true);
+        else finish("Upload failed: " + result.message, false);
+      })
+      .withFailureHandler(function (error) { finish("Upload failed: " + error.message, false); })
+      .paymentUpload({
+        regId: field("regId"), email: field("email"), paidAmount: field("paidAmount"),
+        fileName: file.name, mimeType: file.type, dataBase64: reader.result.split(",")[1]
+      });
+  };
+  reader.readAsDataURL(file);
+});
+</script></body></html>`;
   return HtmlService.createHtmlOutput(html).setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
@@ -164,7 +199,11 @@ function doPost(e) {
         "Name: " + payload.memberName,
         "Email: " + payload.email,
         "Amount Due Now: $" + payload.payNow,
-        "Payment Status: " + paymentStatus
+        "Payment Status: " + paymentStatus,
+        "",
+        "Upload your payment confirmation here:",
+        ScriptApp.getService().getUrl() + "?page=paymentUpload&regId=" + encodeURIComponent(regId) +
+          "&email=" + encodeURIComponent(payload.email)
       ].join("\n");
       if (payload.email) MailApp.sendEmail(payload.email, subject, body);
       if (NOTIFY_ADMIN_EMAIL) MailApp.sendEmail(NOTIFY_ADMIN_EMAIL, subject, body);

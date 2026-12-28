@@ -1425,7 +1425,9 @@
       const uploadId = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`).replace(/-/g, "").slice(0, 24);
       const buffer = await file.arrayBuffer();
       const bytes = new Uint8Array(buffer);
-      const chunkSize = 8 * 1024;
+      // Keeping JSONP request URLs below 32 KB avoids browser/script-host load failures
+      // for payment evidence on constrained or privacy-filtered networks.
+      const chunkSize = 16 * 1024;
       const totalChunks = Math.ceil(bytes.length / chunkSize);
       const base64Chunk = bytesArray => {
         let binary = "";
