@@ -4,6 +4,7 @@ const REGISTRATION_SHEET_NAME = "Registrations";
 const AUDIT_SHEET_NAME = "Audit";
 const NOTIFY_ADMIN_EMAIL = "info.iwoland@gmail.com";
 const PAYMENT_PROOF_FOLDER_ID = "1jmpIqEJhWWMaa1DDET7Z6l3QYOMhrTlZ";
+const CANCELLED_PROOF_FOLDER_ID = "1nXnFV_IK7aCTIptcpM1Ylj9Zn5e_B4Lm";
 
 const HEADERS = [
   "regId","requestId","submittedAt","memberName","email","phone","category","regFee",
@@ -74,7 +75,6 @@ function paymentUploadPage(parameters) {
 <input type="hidden" name="action" value="paymentHtmlUpload">
 <div class="field"><label for="regId">Registration ID</label><input id="regId" name="regId" value="${prefilledRegId}" required></div>
 <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" value="${prefilledEmail}" required></div>
-<div class="field"><label for="portalToken">Private portal key</label><input id="portalToken" name="portalToken" type="password" required></div>
 <div class="field"><label for="proofFile">Payment confirmation</label><input id="proofFile" name="proofFile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required></div>
 <div class="field"><label for="paidAmount">Amount paid (optional)</label><input id="paidAmount" name="paidAmount" type="number" min="0" step="0.01"></div>
 <button type="submit">Upload confirmation</button></form></div></body></html>`;
@@ -182,7 +182,6 @@ function paymentHtmlUploadPost(e) {
     const payload = {
       regId: e.parameter.regId,
       email: e.parameter.email,
-      portalToken: e.parameter.portalToken,
       paidAmount: e.parameter.paidAmount
     };
     const auth = getAuthorizedMemberRow(payload);
@@ -287,34 +286,55 @@ function hashValue(value) {
 
 function getAuthorizedMemberRow(payload) {
   const authorizationEmail = payload.authEmail || payload.email;
-  if (!payload.regId || !authorizationEmail || !payload.portalToken) throw new Error("Registration ID, email, and portal key are required.");
+  if (!payload.regId || !authorizationEmail) throw new Error("Registration ID and email are required.");
   const sheet = getOrCreateSheet();
   const regCol = getHeaderColumn(sheet, "regId");
   const emailCol = getHeaderColumn(sheet, "email");
-  const hashCol = getHeaderColumn(sheet, "portalTokenHash");
   for (let row = 2; row <= sheet.getLastRow(); row++) {
     if (String(sheet.getRange(row, regCol).getDisplayValue()).trim() === String(payload.regId).trim() &&
-        String(sheet.getRange(row, emailCol).getDisplayValue()).trim().toLowerCase() === String(authorizationEmail).trim().toLowerCase() &&
-        String(sheet.getRange(row, hashCol).getDisplayValue()).trim() === hashValue(payload.portalToken)) return { sheet: sheet, row: row };
-  }
-
-  function memberDelete(payload) {
-    const lock = LockService.getScriptLock();
-    lock.waitLock(10000);
-    try {
-      const auth = getAuthorizedMemberRow(payload);
-      const statusColumn = getHeaderColumn(auth.sheet, "registrationStatus");
-      auth.sheet.getRange(auth.row, statusColumn).setValue("Cancelled");
-      appendAudit(payload.regId, "member", "delete", "registrationStatus: Cancelled",
-        "Member requested cancellation");
-      return { status: "success", regId: payload.regId };
-    } catch (error) {
-      return { status: "error", message: error.message };
-    } finally {
-      lock.releaseLock();
+        String(sheet.getRange(row, emailCol).getDisplayValue()).trim().toLowerCase() === String(authorizationEmail).trim().toLowerCase()) {
+      return { sheet: sheet, row: row };
     }
   }
-  throw new Error("Submission not found or portal key is invalid.");
+  throw new Error("Submission not found.");
+}
+
+function memberDelete(payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const auth = getAuthorizedMemberRow(payload);
+    movePaymentProofToCancelled(auth);
+    const statusColumn = getHeaderColumn(auth.sheet, "registrationStatus");
+    auth.sheet.getRange(auth.row, statusColumn).setValue("Cancelled");
+    appendAudit(payload.regId, "member", "delete", "registrationStatus: Cancelled",
+      "Member requested cancellation");
+    return { status: "success", regId: payload.regId };
+  } catch (error) {
+    return { status: "error", message: error.message };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function movePaymentProofToCancelled(auth) {
+  const proofUrlColumn = getHeaderColumn(auth.sheet, "paymentProofUrl");
+  const proofUrl = String(auth.sheet.getRange(auth.row, proofUrlColumn).getDisplayValue()).trim();
+  if (!proofUrl) return;
+  let fileId = null;
+  const fileMatch = proofUrl.match(/\/(?:d|file\/d)\/([A-Za-z0-9_-]+)/);
+  const idMatch = proofUrl.match(/[?&]id=([A-Za-z0-9_-]+)/);
+  if (fileMatch) fileId = fileMatch[1];
+  else if (idMatch) fileId = idMatch[1];
+  if (!fileId) return;
+  try {
+    const file = DriveApp.getFileById(fileId);
+    const cancelledFolder = DriveApp.getFolderById(CANCELLED_PROOF_FOLDER_ID);
+    cancelledFolder.addFile(file);
+  } catch (error) {
+    appendAudit(auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "regId")).getDisplayValue(),
+      "system", "proof-move-error", "", error.message);
+  }
 }
 
 function rowObject(sheet, row) {
