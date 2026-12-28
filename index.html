@@ -546,6 +546,18 @@
       padding: 5px 12px;
       border-radius: 999px;
     }
+    .portal-card {
+      margin-top: 24px;
+      padding: 18px;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 12px;
+      background: #f8fafc;
+    }
+    .portal-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .portal-grid .field { margin-bottom: 8px; }
+    .portal-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .portal-output { margin-top: 14px; overflow-wrap: anywhere; }
+    @media (max-width: 600px) { .portal-grid { grid-template-columns: 1fr; } }
 
     /* Print */
     @media print {
@@ -632,6 +644,10 @@
               <label class="day-pill"><input type="checkbox" id="daySat" checked /> Saturday, July 17</label>
               <label class="day-pill"><input type="checkbox" id="daySun" checked /> Sunday, July 18</label>
             </div>
+          </div>
+
+          <div class="field">
+            <label class="day-pill"><input type="checkbox" id="privacyConsent" /> I consent to storage and use of this registration information for convention administration.</label>
           </div>
 
           <div class="alert error" id="step0Error"></div>
@@ -781,6 +797,7 @@
               <span>Payable Later</span><strong id="confPayLater">$0</strong>
             </div>
             <div class="summary-row"><span>Payment Status</span><strong id="confStatus">Pending</strong></div>
+            <div class="summary-row"><span>Private Portal Key</span><strong id="confPortalKey" style="overflow-wrap:anywhere;">—</strong></div>
           </div>
 
           <div class="alert info" id="confModeNote">
@@ -804,6 +821,54 @@
           </div>
         </div>
       </form>
+
+      <section class="portal-card" id="memberPortal">
+        <h2 class="panel-title">Member Submission Portal</h2>
+        <p class="panel-sub">View or update a submission using the registration ID, email, and private portal key.</p>
+        <div class="portal-grid">
+          <div class="field">
+            <label for="portalRegId">Registration ID</label>
+            <input type="text" id="portalRegId" autocomplete="off" placeholder="IDA2027-0001" />
+          </div>
+          <div class="field">
+            <label for="portalEmail">Email</label>
+            <input type="email" id="portalEmail" autocomplete="email" />
+          </div>
+          <div class="field" style="grid-column: 1 / -1;">
+            <label for="portalKey">Private portal key</label>
+            <input type="password" id="portalKey" autocomplete="off" />
+          </div>
+        </div>
+        <div class="portal-actions">
+          <button type="button" class="btn btn-primary" id="portalLookupBtn">View submission</button>
+        </div>
+        <div id="portalLookupError" class="alert error" style="display:none;"></div>
+        <div id="portalDetails" class="portal-output" style="display:none;">
+          <div class="grid">
+            <div class="field"><label for="portalName">Name</label><input type="text" id="portalName" /></div>
+            <div class="field"><label for="portalPhone">Phone</label><input type="tel" id="portalPhone" /></div>
+            <div class="field"><label for="portalAdults">Adults</label><input type="number" id="portalAdults" min="1" /></div>
+            <div class="field"><label for="portalChildren">Children</label><input type="number" id="portalChildren" min="0" /></div>
+            <div class="field" style="grid-column:1/-1;"><label for="portalAllergies">Meal/allergy notes</label><textarea id="portalAllergies"></textarea></div>
+          </div>
+          <div class="portal-actions">
+            <button type="button" class="btn btn-primary" id="portalUpdateBtn">Save changes</button>
+          </div>
+          <div id="portalUpdateResult" class="alert info" style="display:none;"></div>
+          <hr />
+          <h3>Payment confirmation</h3>
+          <div class="field">
+            <label for="proofFile">PDF, JPG, or PNG (maximum 5 MB)</label>
+            <input type="file" id="proofFile" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" />
+          </div>
+          <div class="field">
+            <label for="paidAmount">Amount paid (optional)</label>
+            <input type="number" id="paidAmount" min="0" step="0.01" />
+          </div>
+          <button type="button" class="btn btn-primary" id="proofUploadBtn">Upload payment proof</button>
+          <div id="proofResult" class="alert info" style="display:none;"></div>
+        </div>
+      </section>
     </main>
 
     <footer class="footer">
@@ -823,6 +888,8 @@
     const ADMIN_EMAIL = "info.iwoland@gmail.com";
     const PRICES = { cap: 30, gele: 50, shirt: 50 };
     const LOCAL_STORAGE_KEY = "iw2027_local_registrations";
+    const DRAFT_STORAGE_KEY = "iw2027_registration_draft";
+    const DRAFTABLE_IDS = ["memberName","email","phone","category","adults","children","dayFri","daySat","daySun","qtyCap","qtyGele","mealPref","allergies","souvenirPayChoice","zelleRef","privacyConsent"];
 
     let currentStep = 0;
     const tabs = document.querySelectorAll(".step-tab");
@@ -928,6 +995,7 @@
       const adultsEl = document.getElementById("adults");
       const childrenEl = document.getElementById("children");
       const attendingDays = ["dayFri", "daySat", "daySun"].some(id => document.getElementById(id).checked);
+      const privacyConsent = document.getElementById("privacyConsent");
       [nameEl, emailEl, phoneEl].forEach(el => el.classList.remove("invalid"));
 
       const errors = [];
@@ -937,6 +1005,7 @@
       if (!Number.isFinite(Number(adultsEl.value)) || Number(adultsEl.value) < 1 || Number(adultsEl.value) > 20) errors.push("Adults between 1 and 20");
       if (!Number.isFinite(Number(childrenEl.value)) || Number(childrenEl.value) < 0 || Number(childrenEl.value) > 20) errors.push("Children between 0 and 20");
       if (!attendingDays) errors.push("at least one Convention Day");
+      if (!privacyConsent.checked) errors.push("consent to registration data storage");
 
       if (errors.length) {
         step0Error.textContent = "Please provide: " + errors.join(", ") + ".";
@@ -1042,9 +1111,46 @@
     document.getElementById("newRegBtn").addEventListener("click", () => {
       document.getElementById("regForm").reset();
       resetShirtRows();
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
       updateTotals();
       showStep(0);
     });
+
+    function saveDraft() {
+      const draft = {};
+      DRAFTABLE_IDS.forEach(id => {
+        const element = document.getElementById(id);
+        if (!element) return;
+        draft[id] = element.type === "checkbox" ? element.checked : element.value;
+      });
+      draft.shirts = Array.from(document.querySelectorAll(".shirt-row")).map(row => ({
+        size: row.querySelector(".shirt-size").value,
+        quantity: row.querySelector(".shirt-qty").value
+      }));
+      localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
+    }
+
+    function restoreDraft() {
+      try {
+        const draft = JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) || "null");
+        if (!draft) return;
+        DRAFTABLE_IDS.forEach(id => {
+          const element = document.getElementById(id);
+          if (!element || draft[id] === undefined) return;
+          if (element.type === "checkbox") element.checked = Boolean(draft[id]);
+          else element.value = draft[id];
+        });
+        if (Array.isArray(draft.shirts) && draft.shirts.length) {
+          document.getElementById("shirtRows").replaceChildren();
+          draft.shirts.forEach(shirt => addShirtRow(shirt.size, Number(shirt.quantity) || 0));
+        }
+      } catch {
+        localStorage.removeItem(DRAFT_STORAGE_KEY);
+      }
+    }
+
+    document.getElementById("regForm").addEventListener("input", saveDraft);
+    document.getElementById("regForm").addEventListener("change", saveDraft);
 
     function saveLocalSubmission(payload, regId) {
       let registrations = [];
@@ -1119,6 +1225,93 @@
       });
     }
 
+    function portalCredentials() {
+      return {
+        regId: document.getElementById("portalRegId").value.trim(),
+        email: document.getElementById("portalEmail").value.trim(),
+        portalToken: document.getElementById("portalKey").value.trim()
+      };
+    }
+
+    document.getElementById("portalLookupBtn").addEventListener("click", async () => {
+      const error = document.getElementById("portalLookupError");
+      error.style.display = "none";
+      try {
+        const data = await submitViaJsonp({ action: "memberLookup", ...portalCredentials() });
+        if (data.status !== "success") throw new Error(data.message || "Unable to find submission.");
+        const registration = data.registration;
+        document.getElementById("portalName").value = registration.memberName || "";
+        document.getElementById("portalPhone").value = registration.phone || "";
+        document.getElementById("portalAdults").value = registration.adults || 1;
+        document.getElementById("portalChildren").value = registration.children || 0;
+        document.getElementById("portalAllergies").value = registration.allergies || "";
+        document.getElementById("portalDetails").style.display = "block";
+      } catch (err) {
+        error.textContent = err.message;
+        error.style.display = "block";
+        document.getElementById("portalDetails").style.display = "none";
+      }
+    });
+
+    document.getElementById("portalUpdateBtn").addEventListener("click", async () => {
+      const result = document.getElementById("portalUpdateResult");
+      result.style.display = "none";
+      try {
+        const data = await submitViaJsonp({
+          action: "memberUpdate",
+          ...portalCredentials(),
+          memberName: document.getElementById("portalName").value.trim(),
+          phone: document.getElementById("portalPhone").value.trim(),
+          adults: document.getElementById("portalAdults").value,
+          children: document.getElementById("portalChildren").value,
+          allergies: document.getElementById("portalAllergies").value.trim()
+        });
+        if (data.status !== "success") throw new Error(data.message || "Update failed.");
+        result.textContent = data.changes.length ? "Changes saved." : "No changes to save.";
+        result.style.display = "block";
+      } catch (err) {
+        result.textContent = err.message;
+        result.style.display = "block";
+      }
+    });
+
+    document.getElementById("proofUploadBtn").addEventListener("click", async () => {
+      const fileInput = document.getElementById("proofFile");
+      const result = document.getElementById("proofResult");
+      result.style.display = "none";
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) {
+        result.textContent = "Select a PDF, JPG, or PNG file.";
+        result.style.display = "block";
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        result.textContent = "File must be 5 MB or smaller.";
+        result.style.display = "block";
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const data = await submitViaJsonp({
+            action: "paymentUpload",
+            ...portalCredentials(),
+            fileName: file.name,
+            mimeType: file.type,
+            dataBase64: String(reader.result).split(",")[1],
+            paidAmount: document.getElementById("paidAmount").value
+          });
+          if (data.status !== "success") throw new Error(data.message || "Upload failed.");
+          result.textContent = "Payment proof uploaded. Status: Pending Verification.";
+          result.style.display = "block";
+        } catch (err) {
+          result.textContent = err.message;
+          result.style.display = "block";
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+
     document.getElementById("regForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!validateStep0()) { showStep(0); return; }
@@ -1169,7 +1362,10 @@
           }
           regId = data.regId;
           emailStatus = data.emailStatus || "";
+          document.getElementById("confPortalKey").textContent = data.portalToken || "Not available";
         }
+        if (isDemo) document.getElementById("confPortalKey").textContent = "Local-only";
+        localStorage.removeItem(DRAFT_STORAGE_KEY);
 
         document.getElementById("confRegId").textContent = regId;
         document.getElementById("confName").textContent = v.memberName;
@@ -1213,6 +1409,7 @@
     });
 
     resetShirtRows();
+    restoreDraft();
     updateTotals();
   </script>
 </body>

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IDA2027 Reconciliation Admin</title>
+  <style>
+    body{margin:0;background:#f1f5f9;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:24px}
+    .app{max-width:1100px;margin:auto}.card{background:#fff;border-radius:12px;padding:20px;box-shadow:0 8px 24px #0f172a14}
+    input,select,button{font:inherit;padding:9px 10px;border:1px solid #cbd5e1;border-radius:8px}
+    button{background:#14532d;color:#fff;font-weight:700;cursor:pointer}.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+    table{width:100%;border-collapse:collapse;font-size:.82rem}th,td{border:1px solid #e2e8f0;padding:7px;text-align:left;vertical-align:top}
+    th{background:#f8fafc}.table-wrap{overflow:auto}.error{color:#b91c1c}.status{max-width:180px}
+  </style>
+</head>
+<body>
+<div class="app"><h1>IDA2027 Reconciliation Admin</h1>
+  <div class="card">
+    <div class="toolbar">
+      <input type="password" id="adminToken" placeholder="Admin portal key">
+      <input type="text" id="search" placeholder="Search registrations">
+      <button id="load">Load registrations</button>
+    </div>
+    <div id="error" class="error"></div>
+    <div class="table-wrap"><table id="table"><thead></thead><tbody></tbody></table></div>
+  </div>
+</div>
+<script>
+  const API_URL = "https://script.google.com/macros/s/AKfycbxihGI4DLxZs8AuV1VD-kMGXbbLR0OQwcBtZaGncF29UETkVWqZ2gux2dow_tbp_MQhkA/exec";
+  let registrations = [];
+
+  function call(payload) {
+    return new Promise((resolve,reject)=>{
+      const name = "adminCallback_" + Date.now() + "_" + Math.random().toString(36).slice(2);
+      const script = document.createElement("script");
+      const timer=setTimeout(()=>{cleanup();reject(new Error("Request timed out"));},20000);
+      function cleanup(){clearTimeout(timer);delete window[name];script.remove();}
+      window[name]=data=>{cleanup();resolve(data)};
+      script.onerror=()=>{cleanup();reject(new Error("Service could not be loaded"))};
+      script.src=API_URL+"?callback="+encodeURIComponent(name)+"&payload="+encodeURIComponent(JSON.stringify(payload));
+      document.body.appendChild(script);
+    });
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, char => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;" }[char]));
+  }
+
+  function render() {
+    const query=document.getElementById("search").value.toLowerCase();
+    const filtered=registrations.filter(row=>Object.values(row).join(" ").toLowerCase().includes(query));
+    const columns=["regId","memberName","email","phone","paymentStatusDetail","paidAmount","paymentProofUrl"];
+    document.querySelector("#table thead").innerHTML="<tr>"+columns.map(c=>"<th>"+escapeHtml(c)+"</th>").join("")+"<th>Set status</th></tr>";
+    document.querySelector("#table tbody").innerHTML=filtered.map(row=>"<tr>"+
+      columns.map(c=>"<td>"+(c==="paymentProofUrl"&&row[c]?'<a href="'+escapeHtml(row[c])+'" target="_blank" rel="noopener">View proof</a>':escapeHtml(row[c]))+"</td>").join("")+
+      "<td><select class=\"status\" data-id=\""+escapeHtml(row.regId)+"\">"+
+      ["Pending","Pending Verification","Partially Paid","Fully Paid","Rejected"].map(s=>"<option"+(s===row.paymentStatusDetail?" selected":"")+">"+s+"</option>").join("")+
+      "</select><input type=\"number\" min=\"0\" step=\"0.01\" class=\"paid\" value=\""+escapeHtml(row.paidAmount||0)+"\" style=\"width:90px\"><button class=\"save\" data-id=\""+escapeHtml(row.regId)+"\">Save</button></td></tr>").join("");
+  }
+
+  document.getElementById("load").addEventListener("click",async()=>{
+    const error=document.getElementById("error");error.textContent="";
+    try {
+      const data=await call({action:"adminList",adminToken:document.getElementById("adminToken").value});
+      if(data.status!=="success")throw new Error(data.message||"Unable to load");
+      registrations=data.registrations||[];render();
+    } catch(err){error.textContent=err.message;}
+  });
+  document.getElementById("search").addEventListener("input",render);
+  document.getElementById("table").addEventListener("click",async event=>{
+    if(!event.target.classList.contains("save"))return;
+    const tr=event.target.closest("tr");
+    try {
+      const data=await call({action:"adminUpdate",adminToken:document.getElementById("adminToken").value,
+        regId:event.target.dataset.id,paymentStatusDetail:tr.querySelector("select").value,
+        paidAmount:tr.querySelector(".paid").value});
+      if(data.status!=="success")throw new Error(data.message||"Update failed");
+      event.target.textContent="Saved";setTimeout(()=>event.target.textContent="Save",1200);
+    } catch(err){document.getElementById("error").textContent=err.message;}
+  });
+</script>
+</body>
+</html>
