@@ -99,9 +99,8 @@ function doPost(e) {
       });
     }
 
-    const sequence = String(sheet.getLastRow()).padStart(4, "0");
-    const regId = "IDA2027-" + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyyMMdd") +
-      "-" + sequence;
+    const nextSequence = getNextRegistrationSequence(sheet);
+    const regId = "IDA2027-" + String(nextSequence).padStart(4, "0");
     const row = HEADERS.map(header => header === "regId" ? regId :
       header === "paymentStatus" ? (payload.zelleRef ? "Submitted - Pending Verification" : "Pending Payment") :
       payload[header] == null ? "" :
@@ -152,6 +151,18 @@ function getOrCreateSheet() {
   }
   sheet.setFrozenRows(1);
   return sheet;
+}
+
+function getNextRegistrationSequence(sheet) {
+  if (sheet.getLastRow() < 2) return 1;
+
+  const ids = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getDisplayValues();
+  let highest = 0;
+  ids.forEach(([id]) => {
+    const match = /^IDA2027-(\d+)$/.exec(String(id).trim());
+    if (match) highest = Math.max(highest, Number(match[1]));
+  });
+  return highest + 1;
 }
 
 function findRequestRow(sheet, requestId) {
