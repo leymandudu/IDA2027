@@ -27,7 +27,7 @@ function doGet(e) {
   const callback = e.parameter.callback;
   const payloadText = e.parameter.payload;
 
-  if (e.parameter.page === "paymentUpload") return paymentUploadPage();
+  if (e.parameter.page === "paymentUpload") return paymentUploadPage(e.parameter);
 
   if (!payloadText) {
     const result = { status: "success", service: "IDA2027 Registration Backend", timestamp: new Date().toISOString() };
@@ -56,7 +56,10 @@ function routePayload(payload) {
   return { status: "error", message: "Unknown action." };
 }
 
-function paymentUploadPage() {
+function paymentUploadPage(parameters) {
+  parameters = parameters || {};
+  const prefilledRegId = escapeHtml(parameters.regId || "");
+  const prefilledEmail = escapeHtml(parameters.email || "");
   const html = `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>IDA2027 Payment Confirmation Upload</title>
@@ -65,8 +68,8 @@ function paymentUploadPage() {
 <p class="hint">Upload a PDF, JPG, or PNG file no larger than 5 MB.</p>
 <form action="${ScriptApp.getService().getUrl()}" method="post" enctype="multipart/form-data">
 <input type="hidden" name="action" value="paymentHtmlUpload">
-<div class="field"><label for="regId">Registration ID</label><input id="regId" name="regId" required></div>
-<div class="field"><label for="email">Email</label><input id="email" name="email" type="email" required></div>
+<div class="field"><label for="regId">Registration ID</label><input id="regId" name="regId" value="${prefilledRegId}" required></div>
+<div class="field"><label for="email">Email</label><input id="email" name="email" type="email" value="${prefilledEmail}" required></div>
 <div class="field"><label for="portalToken">Private portal key</label><input id="portalToken" name="portalToken" type="password" required></div>
 <div class="field"><label for="proofFile">Payment confirmation</label><input id="proofFile" name="proofFile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required></div>
 <div class="field"><label for="paidAmount">Amount paid (optional)</label><input id="paidAmount" name="paidAmount" type="number" min="0" step="0.01"></div>

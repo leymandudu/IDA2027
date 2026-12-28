@@ -806,6 +806,7 @@
 
           <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 20px;">
             <button type="button" class="btn btn-primary" onclick="window.print()">Print / Save PDF</button>
+            <button type="button" class="btn btn-secondary" id="confUploadProofBtn">Upload Payment Confirmation</button>
             <button type="button" class="btn btn-secondary" id="exportLocalBtn" style="display: none;">Download Local Registrations</button>
             <button type="button" class="btn btn-secondary" id="newRegBtn">Register Another Household</button>
           </div>
@@ -1308,9 +1309,19 @@
       const result = document.getElementById("proofResult");
       result.style.display = "none";
       const separator = API_URL.includes("?") ? "&" : "?";
-      window.open(API_URL + separator + "page=paymentUpload", "_blank", "noopener,noreferrer");
+      const credentials = portalCredentials();
+      const params = new URLSearchParams({ page: "paymentUpload", regId: credentials.regId, email: credentials.email });
+      window.open(API_URL + "?" + params.toString(), "_blank", "noopener,noreferrer");
       result.textContent = "The secure upload page opened in a new tab.";
       result.style.display = "block";
+    });
+
+    document.getElementById("confUploadProofBtn").addEventListener("click", () => {
+      const regId = document.getElementById("confRegId").textContent.trim();
+      const email = document.getElementById("confEmail").textContent.trim();
+      if (!/^IDA2027-\d+$/.test(regId) || !email) return;
+      const params = new URLSearchParams({ page: "paymentUpload", regId: regId, email: email });
+      window.open(API_URL + "?" + params.toString(), "_blank", "noopener,noreferrer");
     });
 
     document.getElementById("regForm").addEventListener("submit", async (e) => {
