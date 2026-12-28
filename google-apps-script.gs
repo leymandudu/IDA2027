@@ -330,6 +330,11 @@ function movePaymentProofToCancelled(auth) {
   try {
     const file = DriveApp.getFileById(fileId);
     const cancelledFolder = DriveApp.getFolderById(CANCELLED_PROOF_FOLDER_ID);
+    const parents = file.getParents();
+    while (parents.hasNext()) {
+      const parent = parents.next();
+      if (parent.getId() !== CANCELLED_PROOF_FOLDER_ID) parent.removeFile(file);
+    }
     cancelledFolder.addFile(file);
   } catch (error) {
     appendAudit(auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "regId")).getDisplayValue(),
