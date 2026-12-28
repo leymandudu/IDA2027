@@ -366,6 +366,14 @@ function memberUpdate(payload) {
   lock.waitLock(10000);
   try {
     const auth = getAuthorizedMemberRow(payload);
+    if (payload.registrationStatus !== undefined &&
+        !["Active", "Cancelled"].includes(payload.registrationStatus)) {
+      throw new Error("Invalid registration status.");
+    }
+    if (payload.registrationStatus !== undefined) {
+      const statusColumn = getHeaderColumn(auth.sheet, "registrationStatus");
+      auth.sheet.getRange(auth.row, statusColumn).setValue(payload.registrationStatus);
+    }
     if (payload.category && !SERVER_CATEGORY_FEES[payload.category]) throw new Error("Invalid membership category.");
     if (payload.category) {
       const fee = SERVER_CATEGORY_FEES[payload.category];

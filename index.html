@@ -636,6 +636,14 @@
               <label for="memberName">Primary Member Full Name <span class="req">*</span></label>
               <input type="text" id="memberName" required placeholder="e.g., Adewale Ogunleye" autocomplete="name" />
             </div>
+            <div class="field" id="registrationStatusField" hidden>
+              <label for="registrationStatus">Registration Status</label>
+              <select id="registrationStatus">
+                <option value="Active">Registered</option>
+                <option value="Cancelled">Cancelled</option>
+              </select>
+              <div class="hint">Use Registered to reactivate a cancelled submission.</div>
+            </div>
             <div class="field">
               <label for="email">Email Address <span class="req">*</span></label>
               <input type="email" id="email" required placeholder="name@example.com" autocomplete="email" />
@@ -1153,6 +1161,7 @@
       resetShirtRows();
       localStorage.removeItem(DRAFT_STORAGE_KEY);
       memberEditingRegistration = null;
+    document.getElementById("registrationStatusField").hidden = true;
       submitBtn.textContent = "Submit Registration";
       updateTotals();
       showStep(0);
@@ -1301,6 +1310,9 @@
     function openRegistrationForEdit(registration) {
       if (!registration) return;
       document.getElementById("memberName").value = registration.memberName || "";
+      document.getElementById("registrationStatusField").hidden = false;
+      document.getElementById("registrationStatus").value =
+        registration.registrationStatus === "Cancelled" ? "Cancelled" : "Active";
       document.getElementById("email").value = registration.email || "";
       document.getElementById("phone").value = registration.phone || "";
       const category = Array.from(document.getElementById("category").options)
@@ -1439,6 +1451,7 @@
             action: "memberUpdate",
             ...portalCredentials(),
             ...v,
+            registrationStatus: document.getElementById("registrationStatus").value,
             authEmail: portalCredentials().email,
             requestId: memberEditingRegistration.requestId,
             shirtSelections: v.shirtSelections
