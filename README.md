@@ -28,6 +28,14 @@ The IWOLAND 2027 app is a static registration and reconciliation system deployed
 - Printable and downloadable registration confirmations.
 - In-app confirmation dialogs and notifications.
 
+### Incremental Payment Updates
+
+When a paid registration adds souvenirs or changes the amount due, the portal calculates:
+
+`additional amount due = new total due - cumulative amount already paid`
+
+Payment receipts are appended to the same registration and `paidAmount` becomes cumulative. For example, a `$580` registration paid in full that later adds a `$100` souvenir shows `$100` due and records `$680` cumulative paid after the receipt is verified.
+
 ## External Resources
 
 | Resource | Purpose |
