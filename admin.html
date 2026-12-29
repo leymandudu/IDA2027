@@ -24,11 +24,24 @@
     .audit-list table thead th{background:#f8fafc}.audit-list tbody tr:nth-child(even){background:#fbfdff}.audit-list tbody tr:hover{background:#eff6ff}.audit-list td:first-child{white-space:nowrap}
     .audit-list td{font-size:.78rem}.audit-list td:nth-child(2){color:#1d4ed8}.actor,.action{display:inline-block;padding:3px 7px;border-radius:999px;font-size:.72rem;font-weight:700}.actor{background:#eef2ff;color:#3730a3}.action{background:#ecfdf5;color:#166534}
     .audit-empty{padding:24px;text-align:center;color:var(--muted)}
+    .confirm-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.48);z-index:1200;display:flex;align-items:center;justify-content:center;padding:20px}
+    .confirm-dialog{width:min(440px,100%);background:#fff;border-radius:16px;padding:22px;box-shadow:0 24px 70px rgba(15,23,42,.28)}
+    .confirm-dialog h3{margin:0 0 8px}.confirm-dialog p{color:var(--muted);line-height:1.55}.confirm-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
     @media(max-width:900px){.summary{grid-template-columns:repeat(2,1fr)}.topbar{align-items:flex-start}.toolbar input[type=email],.toolbar input[type=password]{width:100%}}
   </style>
 </head>
 <body>
 <div class="toast-zone" id="toastZone" aria-live="polite"></div>
+<div class="confirm-backdrop" id="confirmBackdrop" hidden>
+  <div class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <h3 id="confirmTitle">Please confirm</h3>
+    <p id="confirmMessage"></p>
+    <div class="confirm-actions">
+      <button type="button" id="confirmCancel" class="secondary">Cancel</button>
+      <button type="button" id="confirmProceed">Confirm</button>
+    </div>
+  </div>
+</div>
 <div class="app">
   <div class="topbar"><div><h1>IDA2027 Reconciliation</h1><p>Payment verification and registration operations</p></div><button id="logout" class="secondary" hidden>Sign out</button></div>
   <div class="card">
@@ -99,6 +112,27 @@
     document.getElementById("toastZone").appendChild(toast);
     setTimeout(()=>toast.remove(),4500);
   }
+  function confirmAction(message,title="Please confirm"){
+    document.getElementById("confirmTitle").textContent=title;
+    document.getElementById("confirmMessage").textContent=message;
+    const backdrop=document.getElementById("confirmBackdrop");
+    backdrop.hidden=false;
+    document.getElementById("confirmProceed").focus();
+    return new Promise(resolve=>{
+      const cancel=document.getElementById("confirmCancel");
+      const proceed=document.getElementById("confirmProceed");
+      const finish=result=>{
+        cancel.removeEventListener("click",onCancel);
+        proceed.removeEventListener("click",onProceed);
+        backdrop.hidden=true;
+        resolve(result);
+      };
+      const onCancel=()=>finish(false);
+      const onProceed=()=>finish(true);
+      cancel.addEventListener("click",onCancel);
+      proceed.addEventListener("click",onProceed);
+    });
+  }
   function credentials(){return{adminEmail:document.getElementById("adminEmail").value.trim(),adminPassword:document.getElementById("adminPassword").value}}
   function money(v){const n=Number(v||0);return Number.isFinite(n)?n.toLocaleString("en-US",{style:"currency",currency:"USD"}):"$0"}
   function filtered(){
@@ -151,13 +185,14 @@
   document.getElementById("table").onclick=async e=>{
     if(!e.target.classList.contains("save"))return;
     const tr=e.target.closest("tr"),status=tr.querySelector("select").value,paid=tr.querySelector(".paid").value;
-    if(status==="Fully Paid"&&!confirm("Mark this registration Fully Paid and send the confirmation itinerary?"))return;
+    if(status==="Fully Paid"&&!await confirmAction("Mark this registration Fully Paid and send the confirmation itinerary?","Confirm payment"))return;
     try{const data=await call({...credentials(),action:"adminUpdate",regId:e.target.dataset.id,paymentStatusDetail:status,paidAmount:paid});if(data.status!=="success")throw new Error(data.message||"Update failed");e.target.textContent=data.confirmationEmailStatus==="sent"?"Saved + Email sent":"Saved";setTimeout(()=>e.target.textContent="Save",1800);await document.getElementById("load").onclick()}catch(err){document.getElementById("error").textContent=err.message}
   };
   document.getElementById("bulkSave").onclick=async()=>{
     const ids=[...document.querySelectorAll(".rowSelect:checked")].map(x=>x.dataset.id);if(!ids.length)return;
     const status=document.getElementById("bulkStatus").value;
-    if(status==="Fully Paid"&&!confirm("Mark "+ids.length+" selected registration(s) Fully Paid and send confirmation emails?"))return;
+    if(status==="Fully Paid"&&!await confirmAction("Mark "+ids.length+" selected registration(s) Fully Paid and send confirmation emails?","Confirm bulk payment"))return;
+    if(status!=="Fully Paid"&&!await confirmAction("Update "+ids.length+" selected registration(s) to "+status+"?","Confirm bulk update"))return;
     try{
       const data=await call({...credentials(),action:"adminBulkUpdate",regIds:ids,paymentStatusDetail:status});
       if(data.status!=="success")throw new Error(data.message||"Bulk update failed");
@@ -172,12 +207,12 @@
   };
   document.getElementById("sendReminders").onclick=async()=>{
     const success=document.getElementById("success"),error=document.getElementById("error");success.textContent="";error.textContent="";
-    if(!confirm("Send available payment-stage reminders now?"))return;
+    if(!await confirmAction("Send available payment-stage reminders now?","Send stage reminders"))return;
     try{const data=await call({...credentials(),action:"adminSendReminders"});if(data.status!=="success")throw new Error(data.message||"Reminder send failed");notify(data.sent+" stage reminder(s) sent.","success");success.textContent=data.sent+" stage reminder(s) sent.";await document.getElementById("load").onclick()}catch(e){notify("Could not send reminders: "+e.message,"error");error.textContent=e.message}
   };
   document.getElementById("setupTriggers").onclick=async()=>{
     const success=document.getElementById("success"),error=document.getElementById("error");success.textContent="";error.textContent="";
-    if(!confirm("Enable one daily automated payment-stage reminder?"))return;
+    if(!await confirmAction("Enable one daily automated payment-stage reminder?","Enable daily reminders"))return;
     try{const data=await call({...credentials(),action:"adminSetupTriggers"});if(data.status!=="success")throw new Error(data.message||"Setup failed");notify("Daily payment reminders enabled.","success");success.textContent="Daily payment reminders enabled."}catch(e){notify("Could not enable reminders: "+e.message,"error");error.textContent=e.message}
   };
   document.getElementById("logout").onclick=()=>{document.getElementById("adminPassword").value="";document.getElementById("logout").hidden=true;registrations=[];auditRows=[];render();renderAudit()};

@@ -1071,11 +1071,18 @@ function sendPaymentStageReminders(limit) {
 }
 
 function setupGoLiveTriggers() {
-  const triggers = ScriptApp.getProjectTriggers();
-  if (!triggers.some(trigger => trigger.getHandlerFunction() === "sendScheduledPaymentReminders")) {
-    ScriptApp.newTrigger("sendScheduledPaymentReminders").timeBased().everyDays(1).atHour(9).create();
+  try {
+    const triggers = ScriptApp.getProjectTriggers();
+    if (!triggers.some(trigger => trigger.getHandlerFunction() === "sendScheduledPaymentReminders")) {
+      ScriptApp.newTrigger("sendScheduledPaymentReminders").timeBased().everyDays(1).atHour(9).create();
+    }
+    return true;
+  } catch (error) {
+    throw new Error(
+      "Daily reminders are not authorized yet. Redeploy the Apps Script with " +
+      "script.scriptapp permission and authorize the project, then enable daily reminders again."
+    );
   }
-  return true;
 }
 
 function setupDailyPaymentReminders() {
