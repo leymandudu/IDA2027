@@ -1368,7 +1368,7 @@
         document.getElementById("copyRegIdBtn").textContent = "Copied";
         setTimeout(() => document.getElementById("copyRegIdBtn").textContent = "Copy Registration Details", 1500);
       } catch {
-        window.prompt("Copy the registration details:", confirmationText());
+        appNotify("Clipboard access is unavailable. Please use Print / Save PDF.", "error");
       }
     });
 
