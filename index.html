@@ -1462,6 +1462,7 @@
         document.getElementById("portalAdults").value = registration.adults || 1;
         document.getElementById("portalChildren").value = registration.children || 0;
         document.getElementById("portalAllergies").value = registration.allergies || "";
+        document.getElementById("paidAmount").value = registration.outstandingAmount || 0;
         document.getElementById("portalDetails").style.display = "block";
         openRegistrationForEdit(registration);
       } catch (err) {
@@ -1625,11 +1626,27 @@
 
     async function uploadStandaloneProof() {
       const file = document.getElementById("standaloneProofFile").files[0];
-      await uploadPaymentProofFile(file, {
+      const credentials = {
         regId: document.getElementById("proofLookupRegId").value.trim(),
         email: document.getElementById("proofLookupEmail").value.trim(),
         portalToken: document.getElementById("proofLookupToken").value.trim()
-      }, document.getElementById("standalonePaidAmount").value, document.getElementById("standaloneProofResult"), document.getElementById("standaloneProofUpload"));
+      };
+      try {
+        const lookup = await submitViaPost({ action: "memberLookup", ...credentials });
+        if (lookup.status === "success") {
+          const outstanding = Number(lookup.registration.outstandingAmount) || 0;
+          if (outstanding > 0) {
+            document.getElementById("standalonePaidAmount").value =
+              document.getElementById("standalonePaidAmount").value || outstanding;
+          }
+        }
+      } catch (err) {
+        document.getElementById("standaloneProofResult").textContent =
+          "Could not verify the outstanding balance: " + err.message;
+        document.getElementById("standaloneProofResult").style.display = "block";
+        return;
+      }
+      await uploadPaymentProofFile(file, credentials, document.getElementById("standalonePaidAmount").value, document.getElementById("standaloneProofResult"), document.getElementById("standaloneProofUpload"));
     }
 
     document.getElementById("proofUploadBtn").addEventListener("click", uploadPaymentProof);
@@ -1655,6 +1672,10 @@
           document.getElementById("confRegId").textContent = memberEditingRegistration.regId;
           document.getElementById("confName").textContent = v.memberName;
           document.getElementById("confEmail").textContent = v.email;
+          document.getElementById("confDueNow").textContent =
+            "$" + (data.amountDueNow == null ? v.payNow : data.amountDueNow);
+          document.getElementById("confStatus").textContent =
+            data.outstandingAmount > 0 ? "Additional Payment Required" : "Fully Paid";
           document.getElementById("confTitle").textContent = "Submission Updated!";
           document.getElementById("confModeNote").textContent = "Your changes were saved.";
           memberEditingRegistration = null;

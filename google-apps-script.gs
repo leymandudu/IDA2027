@@ -11,7 +11,8 @@ const HEADERS = [
   "adults","children","days","cap","gele","shirt","shirtSize","shirtSizes",
   "shirtSelections","souvTotal","mealPref","allergies","payChoice","payNow","payLater",
   "zelleRef","amountDueNow","amountPayableLater","paymentStatus","portalTokenHash",
-  "paymentProofUrl","paymentProofName","paidAmount","paymentStatusDetail","auditLog","registrationStatus"
+  "paymentProofUrl","paymentProofName","paidAmount","paymentStatusDetail","auditLog","registrationStatus",
+  "totalDue","outstandingAmount","paymentHistory"
 ];
 
 const AUDIT_HEADERS = ["timestamp","regId","actor","action","changes","details"];
@@ -265,6 +266,9 @@ function doPost(e) {
       if (header === "portalTokenHash") return hashValue(portalToken);
       if (header === "paymentStatusDetail") return payload.zelleRef ? "Pending Verification" : "Pending";
       if (header === "paidAmount") return payload.paidAmount || 0;
+      if (header === "totalDue") return payload.payNow + payload.payLater;
+      if (header === "outstandingAmount") return payload.payNow;
+      if (header === "paymentHistory") return "[]";
       if (header === "auditLog") return "submitted";
       if (payload[header] == null) return "";
       return typeof payload[header] === "object" ? JSON.stringify(payload[header]) : payload[header];
@@ -333,10 +337,7 @@ function paymentHtmlUploadPost(e) {
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofUrl")).setValue(storedFile.getUrl());
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatusDetail")).setValue("Pending Verification");
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatus")).setValue("Pending Verification");
-    const paidAmount = validatePaidAmount(payload.paidAmount);
-    if (paidAmount !== null) {
-      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paidAmount")).setValue(paidAmount);
-    }
+    recordPaymentProofUpload(auth, payload, file.getName(), storedFile.getUrl());
     appendAudit(payload.regId, "member", "payment-upload", "paymentStatusDetail: Pending Verification", file.getName());
     sendPaymentUploadNotifications(auth.sheet, auth.row, file.getName(), payload.paidAmount);
     return HtmlService.createHtmlOutput("<h2>Payment confirmation uploaded.</h2><p>Status: Pending Verification.</p>");
@@ -742,14 +743,36 @@ function memberUpdate(payload) {
       statusChange = "registrationStatus: " + previousStatus + " -> " + payload.registrationStatus;
     }
     if (derived) {
+      const oldPaidAmount = Number(auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paidAmount")).getDisplayValue()) || 0;
+      let oldTotalDue = Number(auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "totalDue")).getDisplayValue()) || 0;
+      if (!oldTotalDue) {
+        oldTotalDue =
+          (Number(auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "amountDueNow")).getDisplayValue()) || 0) +
+          (Number(auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "amountPayableLater")).getDisplayValue()) || 0);
+      }
+      const newTotalDue = derived.payNow + derived.payLater;
+      const incrementalDue = Math.max(0, Math.round((newTotalDue - oldPaidAmount) * 100) / 100);
+      const outstandingAfterEdit = incrementalDue;
+
       auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "category")).setValue(derived.category);
       auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "regFee")).setValue(derived.fee);
       auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "souvTotal")).setValue(derived.souvenirTotal);
       auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "payChoice")).setValue(derived.payChoice);
       auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "payNow")).setValue(derived.payNow);
       auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "payLater")).setValue(derived.payLater);
-      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "amountDueNow")).setValue(derived.payNow);
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "amountDueNow")).setValue(outstandingAfterEdit);
       auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "amountPayableLater")).setValue(derived.payLater);
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "totalDue")).setValue(newTotalDue);
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "outstandingAmount")).setValue(outstandingAfterEdit);
+
+      if (outstandingAfterEdit > 0) {
+        const nextStatus = oldPaidAmount > 0 ? "Partially Paid" : "Pending";
+        auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatusDetail")).setValue(nextStatus);
+        auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatus")).setValue(nextStatus);
+      } else if (oldPaidAmount >= newTotalDue) {
+        auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatusDetail")).setValue("Fully Paid");
+        auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatus")).setValue("Fully Paid");
+      }
     }
     if (payload.registrationStatus !== undefined) {
       auth.sheet.getRange(auth.row, statusColumn).setValue(payload.registrationStatus);
@@ -781,12 +804,65 @@ function memberUpdate(payload) {
     });
     const auditChanges = [statusChange, changes.join("; ")].filter(Boolean).join("; ");
     appendAudit(payload.regId, "member", "update", auditChanges, "Member self-update");
-    return { status: "success", changes: changes };
+    return {
+      status: "success",
+      changes: changes,
+      amountDueNow: derived
+        ? Number(auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "outstandingAmount")).getDisplayValue()) || 0
+        : null,
+      outstandingAmount: derived
+        ? Number(auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "outstandingAmount")).getDisplayValue()) || 0
+        : null,
+      totalDue: derived
+        ? Number(auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "totalDue")).getDisplayValue()) || 0
+        : null
+    };
   } catch (error) {
     return { status: "error", message: error.message };
   } finally {
     lock.releaseLock();
   }
+}
+
+function recordPaymentProofUpload(auth, payload, fileName, proofUrl) {
+  const paidIncrement = validatePaidAmount(payload.paidAmount);
+  if (paidIncrement === null) return null;
+
+  const paidCol = getHeaderColumn(auth.sheet, "paidAmount");
+  const existingPaid = Number(auth.sheet.getRange(auth.row, paidCol).getDisplayValue()) || 0;
+  const cumulativePaid = Math.round((existingPaid + paidIncrement) * 100) / 100;
+  auth.sheet.getRange(auth.row, paidCol).setValue(cumulativePaid);
+
+  const totalDueCol = getHeaderColumn(auth.sheet, "totalDue");
+  const outstandingCol = getHeaderColumn(auth.sheet, "outstandingAmount");
+  const totalDue = Number(auth.sheet.getRange(auth.row, totalDueCol).getDisplayValue()) || 0;
+  const outstandingBefore = Math.max(0,
+    Number(auth.sheet.getRange(auth.row, outstandingCol).getDisplayValue()) || 0);
+  if (paidIncrement > outstandingBefore + 0.01) {
+    throw new Error("Payment amount exceeds the outstanding balance of $" + outstandingBefore + ".");
+  }
+  const outstanding = Math.max(0, Math.round((outstandingBefore - paidIncrement) * 100) / 100);
+  auth.sheet.getRange(auth.row, outstandingCol).setValue(outstanding);
+
+  const historyCol = getHeaderColumn(auth.sheet, "paymentHistory");
+  let history = [];
+  const existingHistory = auth.sheet.getRange(auth.row, historyCol).getDisplayValue();
+  try {
+    if (existingHistory) history = JSON.parse(existingHistory);
+  } catch (error) {
+    history = [];
+  }
+  if (!Array.isArray(history)) history = [];
+  history.push({
+    timestamp: new Date().toISOString(),
+    amount: paidIncrement,
+    cumulativePaid: cumulativePaid,
+    fileName: fileName,
+    proofUrl: proofUrl,
+    status: "Pending Verification"
+  });
+  auth.sheet.getRange(auth.row, historyCol).setValue(JSON.stringify(history));
+  return { paidIncrement: paidIncrement, cumulativePaid: cumulativePaid, outstanding: outstanding };
 }
 
 function paymentUpload(payload) {
@@ -815,9 +891,7 @@ function paymentUpload(payload) {
     auth.sheet.getRange(auth.row, proofUrlCol).setValue(url);
     auth.sheet.getRange(auth.row, statusDetailCol).setValue("Pending Verification");
     auth.sheet.getRange(auth.row, statusCol).setValue("Pending Verification");
-    if (paidAmount !== null) {
-      auth.sheet.getRange(auth.row, paidCol).setValue(paidAmount);
-    }
+    recordPaymentProofUpload(auth, payload, payload.fileName, url);
     appendAudit(payload.regId, "member", "payment-upload", "paymentStatusDetail: Pending Verification", payload.fileName);
     sendPaymentUploadNotifications(auth.sheet, auth.row, payload.fileName, payload.paidAmount);
     return { status: "success", fileUrl: url };
@@ -879,9 +953,7 @@ function paymentUploadFinalize(payload) {
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofUrl")).setValue(file.getUrl());
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatusDetail")).setValue("Pending Verification");
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatus")).setValue("Pending Verification");
-    if (paidAmount !== null) {
-      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paidAmount")).setValue(paidAmount);
-    }
+    recordPaymentProofUpload(auth, payload, fileName, file.getUrl());
     appendAudit(payload.regId, "member", "payment-upload", "paymentStatusDetail: Pending Verification", fileName);
     sendPaymentUploadNotifications(auth.sheet, auth.row, fileName, payload.paidAmount);
     for (let i = 0; i < totalChunks; i++) cache.remove("proof:" + uploadHash + ":" + i);
