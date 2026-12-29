@@ -541,6 +541,11 @@
     }
     .timeline-step.active { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
     .timeline-step.active strong { background: #14532d; color: #fff; }
+    .app-toast-zone { position: fixed; top: 18px; right: 18px; z-index: 2000; width: min(380px, calc(100vw - 36px)); display: grid; gap: 8px; }
+    .app-toast { padding: 14px 16px; border-radius: 12px; color: #fff; background: #14532d; box-shadow: 0 16px 40px rgba(15,23,42,.22); animation: app-toast-in .18s ease-out; }
+    .app-toast.error { background: #b91c1c; }
+    .app-toast.info { background: #1d4ed8; }
+    @keyframes app-toast-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
     .conf-check {
       width: 56px;
       height: 56px;
@@ -599,13 +604,26 @@
     /* Print */
     @media print {
       body { background: #fff; padding: 0; }
-      .stepper, .actions, .copy-btn, .footer { display: none !important; }
-      .card { box-shadow: none; border: none; }
+      .hero, .stepper, .actions, .copy-btn, .footer, .back-home,
+      .landing, .portal-card, #backHome, #navActions,
+      .confirmation-actions, #confPortalTokenBox { display: none !important; }
+      .app { max-width: 7.2in; margin: 0; }
+      .card { box-shadow: none; border: none; border-radius: 0; padding: 8px 12px; }
+      .panel { display: none !important; }
+      .panel[data-panel="4"] { display: block !important; }
+      .summary-card { break-inside: avoid; margin-bottom: 8px !important; }
+      .status-timeline { max-width: 100% !important; break-inside: avoid; }
+      .timeline-step { min-height: 48px !important; }
+      .conf-check { width: 42px; height: 42px; margin-bottom: 4px; }
+      .conf-badge { margin: 4px 0 8px; }
+      .qr-confirmation { display: block !important; }
+      @page { size: letter portrait; margin: 0.35in; }
       .hero { border-radius: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     }
   </style>
 </head>
 <body>
+  <div class="app-toast-zone" id="appToastZone" aria-live="polite"></div>
   <div class="app">
     <header class="hero" style="background:#ffffff; color:#0f172a; padding:0; border:1px solid #e2e8f0; border-top:6px solid #14532d; border-bottom:1px solid #e2e8f0;">
       <img src="0CD40DF7-659E-45CE-8D1E-F8F1B3980222.png" alt="Iwoland Descendants Association Indianapolis 2027 — 4th Biennial Iwoland Descendants Convention, Jul 16–18, 2027" style="display:block; width:100%; height:auto; max-height:280px; object-fit:contain; padding:12px 16px 6px;" />
@@ -867,6 +885,11 @@
             <button type="button" class="btn btn-secondary" id="copyRegIdBtn">Copy Registration Details</button>
             <button type="button" class="btn btn-secondary" id="downloadConfirmationBtn">Download Confirmation</button>
           </div>
+          <div class="qr-confirmation" id="confQr" style="display:none;text-align:center;margin:8px 0;">
+            <img id="confQrImage" alt="Registration QR code" width="140" height="140"
+                 style="display:inline-block;border:1px solid #e2e8f0;border-radius:10px;padding:6px;background:#fff;">
+            <div style="font-size:.75rem;color:#64748b;">Scan to return to this registration portal</div>
+          </div>
           <div class="status-timeline" id="confTimeline" aria-label="Registration status timeline"
                style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;max-width:520px;margin:0 auto 18px;">
             <div class="timeline-step active"><strong>1</strong><span>Submitted</span></div>
@@ -1013,6 +1036,16 @@
     const LOCAL_STORAGE_KEY = "iw2027_local_registrations";
     const DRAFT_STORAGE_KEY = "iw2027_registration_draft";
     const DRAFTABLE_IDS = ["memberName","email","phone","category","adults","children","dayFri","daySat","daySun","qtyCap","qtyGele","mealPref","allergies","souvenirPayChoice","zelleRef","privacyConsent"];
+
+    function appNotify(message, type = "success") {
+      const zone = document.getElementById("appToastZone");
+      if (!zone) return;
+      const toast = document.createElement("div");
+      toast.className = "app-toast " + type;
+      toast.textContent = message;
+      zone.appendChild(toast);
+      setTimeout(() => toast.remove(), 5000);
+    }
 
     let currentStep = 0;
     const tabs = document.querySelectorAll(".step-tab");
@@ -1537,9 +1570,11 @@
         if (data.status !== "success") throw new Error(data.message || "Upload failed.");
         result.textContent = "Payment confirmation uploaded. Status: Pending Verification.";
         result.style.display = "block";
+        appNotify("Payment confirmation uploaded for verification.", "success");
       } catch (err) {
         result.textContent = `Upload failed: ${err.message}`;
         result.style.display = "block";
+        appNotify("Payment upload failed: " + err.message, "error");
       } finally {
         if (button) {
           button.disabled = false;
@@ -1664,6 +1699,12 @@
         document.getElementById("confRegId").textContent = regId;
         document.getElementById("confPortalToken").textContent = portalToken;
         document.getElementById("confPortalTokenBox").style.display = portalToken ? "block" : "none";
+        const qrText = "IDA2027 Registration " + regId;
+        document.getElementById("confQrImage").src =
+          "https://api.qrserver.com/v1/create-qr-code/?size=180x180&margin=8&data=" +
+          encodeURIComponent(qrText);
+        document.getElementById("confQr").style.display = "block";
+        appNotify(isDemo ? "Registration saved locally." : "Registration submitted successfully.", "success");
         document.getElementById("confName").textContent = v.memberName;
         document.getElementById("confEmail").textContent = v.email;
         document.getElementById("confDueNow").textContent = `$${v.payNow}`;
