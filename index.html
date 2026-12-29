@@ -1442,71 +1442,27 @@
       result.style.display = "block";
 
       try {
-        // 1. Try direct POST first (fastest for larger files)
         const bytes = new Uint8Array(await file.arrayBuffer());
         const fullBase64 = bytesToBase64(bytes);
 
-        try {
-          const response = await fetch(API_URL, {
-            method: "POST",
-            headers: { "Content-Type": "text/plain;charset=utf-8" },
-            body: JSON.stringify({
-              action: "paymentUpload",
-              ...credentials,
-              fileName: file.name,
-              mimeType: file.type,
-              paidAmount: paidAmount,
-              dataBase64: fullBase64
-            })
-          });
-          const text = await response.text();
-          const data = JSON.parse(text);
-          if (data.status !== "success") throw new Error(data.message || "Upload failed.");
-          result.textContent = "Payment confirmation uploaded. Status: Pending Verification.";
-          result.style.display = "block";
-          return;
-        } catch (postErr) {
-          // If POST fails due to CORS/network, fall back to JSONP chunked upload (up to ~1 MB)
-          if (bytes.length > 64 * 16 * 1024) {
-            throw new Error("Direct upload was blocked by the browser. Please use the email upload link for files over 1 MB, or try a smaller image/PDF.");
-          }
-        }
-
-        // 2. Fallback: Chunked JSONP upload (uses paymentUploadChunk & paymentUploadFinalize)
-        const CHUNK_BYTES = 16 * 1024;
-        const totalChunks = Math.ceil(bytes.length / CHUNK_BYTES);
-        const uploadId = `upl_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-
-        for (let i = 0; i < totalChunks; i++) {
-          const slice = bytes.subarray(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES);
-          const chunkRes = await submitViaJsonp({
-            action: "paymentUploadChunk",
+        // One POST request only. No chunked fallback, so the real error is shown.
+        const response = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            action: "paymentUpload",
             ...credentials,
-            uploadId,
-            index: i,
-            totalChunks,
             fileName: file.name,
             mimeType: file.type,
-            chunkBase64: bytesToBase64(slice)
-          });
-          if (chunkRes.status !== "success") {
-            throw new Error(chunkRes.message || `Failed uploading part ${i + 1}.`);
-          }
-        }
-
-        const finalRes = await submitViaJsonp({
-          action: "paymentUploadFinalize",
-          ...credentials,
-          uploadId,
-          totalChunks,
-          fileName: file.name,
-          mimeType: file.type,
-          paidAmount
+            paidAmount: paidAmount,
+            dataBase64: fullBase64
+          })
         });
-        if (finalRes.status !== "success") {
-          throw new Error(finalRes.message || "Could not finalize upload.");
-        }
-
+        const text = await response.text();
+        let data;
+        try { data = JSON.parse(text); }
+        catch { throw new Error(`The server did not return a valid reply (HTTP ${response.status}).`); }
+        if (data.status !== "success") throw new Error(data.message || "Upload failed.");
         result.textContent = "Payment confirmation uploaded. Status: Pending Verification.";
         result.style.display = "block";
       } catch (err) {
