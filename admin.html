@@ -5,102 +5,119 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>IDA2027 Reconciliation Admin</title>
   <style>
-    body{margin:0;background:#f1f5f9;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:24px}
-    .app{max-width:1100px;margin:auto}.card{background:#fff;border-radius:12px;padding:20px;box-shadow:0 8px 24px #0f172a14}
-    input,select,button{font:inherit;padding:9px 10px;border:1px solid #cbd5e1;border-radius:8px}
-    button{background:#14532d;color:#fff;font-weight:700;cursor:pointer}.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
-    table{width:100%;border-collapse:collapse;font-size:.82rem}th,td{border:1px solid #e2e8f0;padding:7px;text-align:left;vertical-align:top}
-    th{background:#f8fafc}.table-wrap{overflow:auto}.error{color:#b91c1c}.status{max-width:180px}
-    .toolbar input[type="email"],.toolbar input[type="password"]{width:220px}
+    :root{--green:#14532d;--blue:#1d4ed8;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--bg:#f1f5f9}
+    *{box-sizing:border-box}body{margin:0;background:linear-gradient(135deg,#f8fafc,#eef2ff);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:24px}
+    .app{max-width:1320px;margin:auto}.topbar{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:16px}
+    h1,h2,h3,p{margin-top:0}.card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:20px;box-shadow:0 12px 32px #0f172a12}
+    input,select,button{font:inherit;padding:9px 10px;border:1px solid #cbd5e1;border-radius:8px}button{background:var(--green);color:#fff;font-weight:700;cursor:pointer}
+    button.secondary{background:#fff;color:var(--ink)}button.danger{background:#b91c1c}.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+    .toolbar input[type=email],.toolbar input[type=password]{width:220px}.summary{display:grid;grid-template-columns:repeat(5,minmax(140px,1fr));gap:10px;margin-bottom:16px}
+    .metric{padding:14px;border:1px solid var(--line);border-radius:12px;background:#fff}.metric strong{display:block;font-size:24px;color:var(--green)}.metric span{color:var(--muted);font-size:12px}
+    .filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:12px}table{width:100%;border-collapse:collapse;font-size:.82rem}
+    th,td{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}th{background:#f8fafc;position:sticky;top:0}.status{max-width:170px}.paid{width:100px}.error{color:#b91c1c}.success{color:#166534}
+    .proof-link{display:inline-block;padding:5px 8px;border-radius:7px;background:#eff6ff;color:#1d4ed8;text-decoration:none}.bulkbar{display:flex;gap:8px;align-items:center;margin:12px 0}
+    .audit{margin-top:16px}.audit-list{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+    @media(max-width:900px){.summary{grid-template-columns:repeat(2,1fr)}.topbar{align-items:flex-start}.toolbar input[type=email],.toolbar input[type=password]{width:100%}}
   </style>
 </head>
 <body>
-<div class="app"><h1>IDA2027 Reconciliation Admin</h1>
+<div class="app">
+  <div class="topbar"><div><h1>IDA2027 Reconciliation</h1><p>Payment verification and registration operations</p></div><button id="logout" class="secondary" hidden>Sign out</button></div>
   <div class="card">
     <div class="toolbar">
       <input type="email" id="adminEmail" placeholder="Admin email" autocomplete="username">
       <input type="password" id="adminPassword" placeholder="Admin password" autocomplete="current-password">
-      <input type="text" id="search" placeholder="Search registrations">
-      <button id="load">Load registrations</button>
+      <button id="load">Sign in & load</button>
+      <button id="export" class="secondary" disabled>Export CSV</button>
+      <button id="sendReminders" class="secondary" disabled>Send stage reminders</button>
+      <button id="setupTriggers" class="secondary" disabled>Enable daily reminders</button>
     </div>
-    <div id="error" class="error"></div>
+    <div id="error" class="error"></div><div id="success" class="success"></div>
+    <div class="summary">
+      <div class="metric"><strong id="countTotal">0</strong><span>Total registrations</span></div>
+      <div class="metric"><strong id="countPending">0</strong><span>Pending / pending proof</span></div>
+      <div class="metric"><strong id="countProof">0</strong><span>Awaiting verification</span></div>
+      <div class="metric"><strong id="countPaid">0</strong><span>Fully paid</span></div>
+      <div class="metric"><strong id="countAmount">$0</strong><span>Recorded paid amount</span></div>
+    </div>
+    <div class="filters">
+      <input type="text" id="search" placeholder="Search registration, name, email">
+      <select id="statusFilter"><option value="">All statuses</option><option>Pending</option><option>Pending Verification</option><option>Partially Paid</option><option>Fully Paid</option><option>Rejected</option></select>
+      <select id="categoryFilter"><option value="">All categories</option><option>Regular Member</option><option>Executive</option><option>Hosting Committee</option></select>
+    </div>
+    <div class="bulkbar"><label><input type="checkbox" id="selectAll"> Select visible</label><select id="bulkStatus"><option>Pending Verification</option><option>Partially Paid</option><option>Fully Paid</option><option>Rejected</option></select><button id="bulkSave" class="secondary" disabled>Update selected</button></div>
     <div class="table-wrap"><table id="table"><thead></thead><tbody></tbody></table></div>
+    <div class="audit"><h3>Recent audit activity</h3><div class="audit-list"><table id="auditTable"><thead><tr><th>Time</th><th>Registration</th><th>Actor</th><th>Action</th><th>Changes</th><th>Details</th></tr></thead><tbody></tbody></table></div></div>
   </div>
 </div>
 <script>
-  const API_URL = "https://script.google.com/macros/s/AKfycbxihGI4DLxZs8AuV1VD-kMGXbbLR0OQwcBtZaGncF29UETkVWqZ2gux2dow_tbp_MQhkA/exec";
-  let registrations = [];
-
-  const savedAdminEmail=localStorage.getItem("ida2027_admin_email");
-  if(savedAdminEmail)document.getElementById("adminEmail").value=savedAdminEmail;
-
-  async function call(payload) {
-    const controller = new AbortController();
-    const timer=setTimeout(()=>controller.abort(),20000);
-    try {
-      const response=await fetch(API_URL,{
-        method:"POST",
-        headers:{ "Content-Type":"text/plain;charset=utf-8" },
-        body:JSON.stringify(payload),
-        signal:controller.signal
-      });
-      const text=await response.text();
-      let data;
-      try { data=JSON.parse(text); }
-      catch { throw new Error("Service returned an invalid response."); }
-      if(!response.ok)throw new Error(data.message||"Request failed");
-      return data;
-    } catch(error) {
-      if(error.name==="AbortError")throw new Error("Request timed out");
-      throw error;
-    } finally {
-      clearTimeout(timer);
-    }
+  const API_URL="https://script.google.com/macros/s/AKfycbxihGI4DLxZs8AuV1VD-kMGXbbLR0OQwcBtZaGncF29UETkVWqZ2gux2dow_tbp_MQhkA/exec";
+  let registrations=[],visible=[],auditRows=[];
+  const savedAdminEmail=localStorage.getItem("ida2027_admin_email");if(savedAdminEmail)document.getElementById("adminEmail").value=savedAdminEmail;
+  async function call(payload){
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+    try{const r=await fetch(API_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload),signal:controller.signal});const text=await r.text();let data;try{data=JSON.parse(text)}catch{throw new Error("Service returned an invalid response")}if(!r.ok)throw new Error(data.message||"Request failed");return data}
+    catch(e){if(e.name==="AbortError")throw new Error("Request timed out");throw e}finally{clearTimeout(timer)}
   }
-
-  function escapeHtml(value) {
-    return String(value == null ? "" : value).replace(/[&<>"']/g, char => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;" }[char]));
+  function escapeHtml(v){return String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]))}
+  function credentials(){return{adminEmail:document.getElementById("adminEmail").value.trim(),adminPassword:document.getElementById("adminPassword").value}}
+  function money(v){const n=Number(v||0);return Number.isFinite(n)?n.toLocaleString("en-US",{style:"currency",currency:"USD"}):"$0"}
+  function filtered(){
+    const q=document.getElementById("search").value.toLowerCase(),status=document.getElementById("statusFilter").value,category=document.getElementById("categoryFilter").value;
+    return registrations.filter(r=>(!q||Object.values(r).join(" ").toLowerCase().includes(q))&&(!status||(r.paymentStatusDetail||r.paymentStatus||"")==status)&&(!category||(r.category||"")==category));
   }
-
-  function render() {
-    const query=document.getElementById("search").value.toLowerCase();
-    const filtered=registrations.filter(row=>Object.values(row).join(" ").toLowerCase().includes(query));
-    const columns=["regId","memberName","email","phone","paymentStatusDetail","paidAmount","paymentProofUrl"];
-    document.querySelector("#table thead").innerHTML="<tr>"+columns.map(c=>"<th>"+escapeHtml(c)+"</th>").join("")+"<th>Set status</th></tr>";
-    document.querySelector("#table tbody").innerHTML=filtered.map(row=>"<tr>"+
-      columns.map(c=>"<td>"+(c==="paymentProofUrl"&&row[c]?'<a href="'+escapeHtml(row[c])+'" target="_blank" rel="noopener">View proof</a>':escapeHtml(row[c]))+"</td>").join("")+
-      "<td><select class=\"status\" data-id=\""+escapeHtml(row.regId)+"\">"+
-      ["Pending","Pending Verification","Partially Paid","Fully Paid","Rejected"].map(s=>"<option"+(s===row.paymentStatusDetail?" selected":"")+">"+s+"</option>").join("")+
-      "</select><input type=\"number\" min=\"0\" step=\"0.01\" class=\"paid\" value=\""+escapeHtml(row.paidAmount||0)+"\" style=\"width:90px\"><button class=\"save\" data-id=\""+escapeHtml(row.regId)+"\">Save</button></td></tr>").join("");
+  function renderMetrics(){
+    document.getElementById("countTotal").textContent=registrations.length;
+    document.getElementById("countPending").textContent=registrations.filter(r=>["Pending",""].includes(r.paymentStatusDetail||"")).length;
+    document.getElementById("countProof").textContent=registrations.filter(r=>r.paymentStatusDetail==="Pending Verification").length;
+    document.getElementById("countPaid").textContent=registrations.filter(r=>r.paymentStatusDetail==="Fully Paid").length;
+    document.getElementById("countAmount").textContent=money(registrations.reduce((sum,r)=>sum+(Number(r.paidAmount)||0),0));
   }
-
-  document.getElementById("load").addEventListener("click",async()=>{
-    const error=document.getElementById("error");error.textContent="";
-    try {
-      const adminEmail=document.getElementById("adminEmail").value.trim();
-      const adminPassword=document.getElementById("adminPassword").value;
-      if(!adminEmail||!adminPassword)throw new Error("Enter your admin email and password.");
-      localStorage.setItem("ida2027_admin_email",adminEmail);
-      const data=await call({action:"adminList",adminEmail,adminPassword});
-      if(data.status!=="success")throw new Error(data.message||"Unable to load");
-      registrations=data.registrations||[];render();
-    } catch(err){error.textContent=err.message;}
-  });
-  document.getElementById("search").addEventListener("input",render);
-  document.getElementById("table").addEventListener("click",async event=>{
-    if(!event.target.classList.contains("save"))return;
-    const tr=event.target.closest("tr");
-    try {
-      const data=await call({action:"adminUpdate",
-        adminEmail:document.getElementById("adminEmail").value.trim(),
-        adminPassword:document.getElementById("adminPassword").value,
-        regId:event.target.dataset.id,paymentStatusDetail:tr.querySelector("select").value,
-        paidAmount:tr.querySelector(".paid").value});
-      if(data.status!=="success")throw new Error(data.message||"Update failed");
-      event.target.textContent=data.confirmationEmailStatus==="sent"?"Saved + Email sent":"Saved";
-      setTimeout(()=>event.target.textContent="Save",1800);
-    } catch(err){document.getElementById("error").textContent=err.message;}
-  });
+  function renderAudit(){document.querySelector("#auditTable tbody").innerHTML=auditRows.map(r=>"<tr>"+[r.timestamp,r.regId,r.actor,r.action,r.changes,r.details].map(v=>"<td>"+escapeHtml(v)+"</td>").join("")+"</tr>").join("")}
+  function render(){
+    visible=filtered();renderMetrics();
+    const cols=["regId","memberName","email","phone","category","paymentStatusDetail","paidAmount","paymentProofUrl"];
+    document.querySelector("#table thead").innerHTML="<tr><th>Select</th>"+cols.map(c=>"<th>"+escapeHtml(c)+"</th>").join("")+"<th>Set status</th></tr>";
+    document.querySelector("#table tbody").innerHTML=visible.map(r=>"<tr>"+
+      '<td><input type="checkbox" class="rowSelect" data-id="'+escapeHtml(r.regId)+'"></td>'+
+      cols.map(c=>c==="paymentProofUrl"&&r[c]?'<td><a class="proof-link" href="'+escapeHtml(r[c])+'" target="_blank" rel="noopener noreferrer">View proof</a></td>':"<td>"+escapeHtml(r[c])+"</td>").join("")+
+      "<td><select class=\"status\" data-id=\""+escapeHtml(r.regId)+"\">"+["Pending","Pending Verification","Partially Paid","Fully Paid","Rejected"].map(s=>"<option"+(s===(r.paymentStatusDetail||r.paymentStatus)?" selected":"")+">"+s+"</option>").join("")+
+      '</select><input type="number" min="0" step="0.01" class="paid" data-id="'+escapeHtml(r.regId)+'" value="'+escapeHtml(r.paidAmount||0)+'"> <button class="save" data-id="'+escapeHtml(r.regId)+'">Save</button></td></tr>').join("");
+    document.getElementById("bulkSave").disabled=!visible.length;
+  }
+  document.getElementById("load").onclick=async()=>{
+    const error=document.getElementById("error"),success=document.getElementById("success");error.textContent="";success.textContent="";
+    try{const data=await call({...credentials(),action:"adminList"});if(data.status!=="success")throw new Error(data.message||"Unable to load");registrations=data.registrations||[];auditRows=data.auditRows||[];localStorage.setItem("ida2027_admin_email",credentials().adminEmail);document.getElementById("logout").hidden=false;document.getElementById("export").disabled=false;document.getElementById("sendReminders").disabled=false;document.getElementById("setupTriggers").disabled=false;render();renderAudit();success.textContent="Dashboard loaded."}catch(e){error.textContent=e.message}
+  };
+  ["search","statusFilter","categoryFilter"].forEach(id=>document.getElementById(id).addEventListener(id==="search"?"input":"change",render));
+  document.getElementById("selectAll").onchange=e=>document.querySelectorAll(".rowSelect").forEach(x=>x.checked=e.target.checked);
+  document.getElementById("table").onclick=async e=>{
+    if(!e.target.classList.contains("save"))return;
+    const tr=e.target.closest("tr"),status=tr.querySelector("select").value,paid=tr.querySelector(".paid").value;
+    if(status==="Fully Paid"&&!confirm("Mark this registration Fully Paid and send the confirmation itinerary?"))return;
+    try{const data=await call({...credentials(),action:"adminUpdate",regId:e.target.dataset.id,paymentStatusDetail:status,paidAmount:paid});if(data.status!=="success")throw new Error(data.message||"Update failed");e.target.textContent=data.confirmationEmailStatus==="sent"?"Saved + Email sent":"Saved";setTimeout(()=>e.target.textContent="Save",1800);await document.getElementById("load").onclick()}catch(err){document.getElementById("error").textContent=err.message}
+  };
+  document.getElementById("bulkSave").onclick=async()=>{
+    const ids=[...document.querySelectorAll(".rowSelect:checked")].map(x=>x.dataset.id);if(!ids.length)return;
+    if(!confirm("Update "+ids.length+" selected registration(s)?"))return;
+    try{const data=await call({...credentials(),action:"adminBulkUpdate",regIds:ids,paymentStatusDetail:document.getElementById("bulkStatus").value});if(data.status!=="success")throw new Error(data.message||"Bulk update failed");document.getElementById("success").textContent=data.updated+" registrations updated.";await document.getElementById("load").onclick()}catch(e){document.getElementById("error").textContent=e.message}
+  };
+  document.getElementById("export").onclick=()=>{
+    if(!visible.length)return;const cols=Object.keys(visible.reduce((a,r)=>Object.assign(a,r),{}));
+    const esc=v=>{let s=v==null?"":String(v);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+    const blob=new Blob([[cols.map(esc).join(","),...visible.map(r=>cols.map(c=>esc(r[c])).join(","))].join("\r\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="ida2027-registrations.csv";a.click();URL.revokeObjectURL(url);
+  };
+  document.getElementById("sendReminders").onclick=async()=>{
+    const success=document.getElementById("success"),error=document.getElementById("error");success.textContent="";error.textContent="";
+    if(!confirm("Send available payment-stage reminders now?"))return;
+    try{const data=await call({...credentials(),action:"adminSendReminders"});if(data.status!=="success")throw new Error(data.message||"Reminder send failed");success.textContent=data.sent+" stage reminder(s) sent.";await document.getElementById("load").onclick()}catch(e){error.textContent=e.message}
+  };
+  document.getElementById("setupTriggers").onclick=async()=>{
+    const success=document.getElementById("success"),error=document.getElementById("error");success.textContent="";error.textContent="";
+    if(!confirm("Enable one daily automated payment-stage reminder?"))return;
+    try{const data=await call({...credentials(),action:"adminSetupTriggers"});if(data.status!=="success")throw new Error(data.message||"Setup failed");success.textContent="Daily payment reminders enabled."}catch(e){error.textContent=e.message}
+  };
+  document.getElementById("logout").onclick=()=>{document.getElementById("adminPassword").value="";document.getElementById("logout").hidden=true;registrations=[];auditRows=[];render();renderAudit()};
 </script>
 </body>
 </html>
