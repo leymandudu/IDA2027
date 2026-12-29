@@ -20,6 +20,7 @@
     .toast-zone{position:fixed;top:18px;right:18px;z-index:1000;width:min(380px,calc(100vw - 36px));display:grid;gap:8px}
     .toast{padding:14px 16px;border-radius:12px;background:#0f172a;color:#fff;box-shadow:0 16px 40px #0f172a30;animation:toast-in .18s ease-out}
     .toast.success{background:#166534}.toast.error{background:#b91c1c}
+    .toast{position:relative;padding-right:46px;cursor:pointer}.toast-close{position:absolute;top:50%;right:10px;transform:translateY(-50%);width:28px;height:28px;border:0;border-radius:50%;padding:0;background:rgba(255,255,255,.16);color:#fff;font-size:18px;line-height:28px;text-align:center}
     @keyframes toast-in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
     .audit-list table thead th{background:#f8fafc}.audit-list tbody tr:nth-child(even){background:#fbfdff}.audit-list tbody tr:hover{background:#eff6ff}.audit-list td:first-child{white-space:nowrap}
     .audit-list td{font-size:.78rem}.audit-list td:nth-child(2){color:#1d4ed8}.actor,.action{display:inline-block;padding:3px 7px;border-radius:999px;font-size:.72rem;font-weight:700}.actor{background:#eef2ff;color:#3730a3}.action{background:#ecfdf5;color:#166534}
@@ -108,9 +109,19 @@
   function notify(message,type="success"){
     const toast=document.createElement("div");
     toast.className="toast "+type;
-    toast.textContent=message;
+    toast.setAttribute("role","button");
+    toast.setAttribute("tabindex","0");
+    toast.setAttribute("aria-label","Notification: "+message+" Press to dismiss");
+    toast.innerHTML='<span class="toast-message"></span><button type="button" class="toast-close" aria-label="Dismiss notification">×</button>';
+    toast.querySelector(".toast-message").textContent=message;
+    const dismiss=()=>toast.remove();
+    toast.addEventListener("click",dismiss);
+    toast.addEventListener("keydown",event=>{
+      if(event.key==="Enter"||event.key===" "){event.preventDefault();dismiss();}
+    });
+    toast.querySelector(".toast-close").addEventListener("click",event=>{event.stopPropagation();dismiss();});
     document.getElementById("toastZone").appendChild(toast);
-    setTimeout(()=>toast.remove(),4500);
+    setTimeout(dismiss,4500);
   }
   function confirmAction(message,title="Please confirm"){
     document.getElementById("confirmTitle").textContent=title;
