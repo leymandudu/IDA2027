@@ -84,6 +84,7 @@ function routePayload(payload) {
   if (payload.action === "adminList") return adminList(payload);
   if (payload.action === "adminUpdate") return adminUpdate(payload);
   if (payload.action === "adminBulkUpdate") return adminBulkUpdate(payload);
+  if (payload.action === "adminResendConfirmation") return adminResendConfirmation(payload);
   if (payload.action === "adminSendReminders") return adminSendReminders(payload);
   if (payload.action === "adminTriggerStatus") {
     try {
@@ -676,41 +677,22 @@ function memberUpdate(payload) {
     }
     const statusColumn = getHeaderColumn(auth.sheet, "registrationStatus");
     const previousStatus = String(auth.sheet.getRange(auth.row, statusColumn).getDisplayValue()).trim() || "Active";
-    let statusChange = null;
-    if (payload.registrationStatus !== undefined) {
-      auth.sheet.getRange(auth.row, statusColumn).setValue(payload.registrationStatus);
-      if (previousStatus !== payload.registrationStatus) {
-        statusChange = "registrationStatus: " + previousStatus + " -> " + payload.registrationStatus;
-        if (payload.registrationStatus === "Cancelled") {
-          movePaymentProof(auth, CANCELLED_PROOF_FOLDER_ID);
-        } else if (payload.registrationStatus === "Active") {
-          movePaymentProof(auth, PAYMENT_PROOF_FOLDER_ID);
-          const registration = rowObject(auth.sheet, auth.row);
-          if (registration.email) {
-            MailApp.sendEmail(registration.email, "IDA2027 Registration Reinstated - " + payload.regId,
-              "Your registration " + payload.regId + " has been reinstated.", {
-                htmlBody: buildEmailTemplate("Registration Reinstated",
-                  "We have reinstated registration " + escapeHtml(payload.regId) +
-                  ". Your previous registration details and portal token remain active.")
-              });
-          }
-        }
-      }
-    }
+
     if (payload.category && !SERVER_CATEGORY_FEES[payload.category]) throw new Error("Invalid membership category.");
-    if (payload.category) {
-      const fee = SERVER_CATEGORY_FEES[payload.category];
-      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "category")).setValue(payload.category);
-      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "regFee")).setValue(fee);
-    }
     ["cap","gele","shirt"].forEach(field => {
       if (!Object.prototype.hasOwnProperty.call(payload, field)) return;
       const quantity = Number(payload[field]);
       if (!Number.isFinite(quantity) || quantity < 0 || quantity > 50) throw new Error("Invalid souvenir quantity.");
     });
+    if (Object.prototype.hasOwnProperty.call(payload, "payChoice") &&
+        !["now","later"].includes(payload.payChoice)) {
+      throw new Error("Invalid souvenir payment choice.");
+    }
 
+    let derived = null;
     if (payload.category || ["cap","gele","shirt","payChoice"].some(field => Object.prototype.hasOwnProperty.call(payload, field))) {
       const category = payload.category || auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "category")).getDisplayValue();
+      if (!SERVER_CATEGORY_FEES[category]) throw new Error("Invalid membership category.");
       const getQty = field => Object.prototype.hasOwnProperty.call(payload, field)
         ? Number(payload[field])
         : Number(auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, field)).getDisplayValue()) || 0;
@@ -720,16 +702,48 @@ function memberUpdate(payload) {
       const payChoice = Object.prototype.hasOwnProperty.call(payload, "payChoice")
         ? payload.payChoice
         : auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "payChoice")).getDisplayValue();
-      const payNow = payChoice === "now" ? fee + souvenirTotal : fee;
-      const payLater = payChoice === "later" ? souvenirTotal : 0;
-      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "souvTotal")).setValue(souvenirTotal);
-      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "payNow")).setValue(payNow);
-      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "payLater")).setValue(payLater);
-      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "amountDueNow")).setValue(payNow);
-      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "amountPayableLater")).setValue(payLater);
+      derived = {
+        category: category,
+        fee: fee,
+        souvenirTotal: souvenirTotal,
+        payChoice: payChoice,
+        payNow: payChoice === "now" ? fee + souvenirTotal : fee,
+        payLater: payChoice === "later" ? souvenirTotal : 0
+      };
     }
 
     const changes = [];
+    let statusChange = null;
+    if (payload.registrationStatus !== undefined && previousStatus !== payload.registrationStatus) {
+      statusChange = "registrationStatus: " + previousStatus + " -> " + payload.registrationStatus;
+    }
+    if (derived) {
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "category")).setValue(derived.category);
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "regFee")).setValue(derived.fee);
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "souvTotal")).setValue(derived.souvenirTotal);
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "payChoice")).setValue(derived.payChoice);
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "payNow")).setValue(derived.payNow);
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "payLater")).setValue(derived.payLater);
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "amountDueNow")).setValue(derived.payNow);
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "amountPayableLater")).setValue(derived.payLater);
+    }
+    if (payload.registrationStatus !== undefined) {
+      auth.sheet.getRange(auth.row, statusColumn).setValue(payload.registrationStatus);
+      if (previousStatus !== payload.registrationStatus) {
+        if (payload.registrationStatus === "Cancelled") movePaymentProof(auth, CANCELLED_PROOF_FOLDER_ID);
+        if (payload.registrationStatus === "Active") {
+          movePaymentProof(auth, PAYMENT_PROOF_FOLDER_ID);
+          const registration = rowObject(auth.sheet, auth.row);
+          if (registration.email) {
+            MailApp.sendEmail(registration.email, "IDA2027 Registration Reinstated - " + payload.regId,
+              "Your registration " + payload.regId + " has been reinstated.",
+              { htmlBody: buildEmailTemplate("Registration Reinstated",
+                "Registration " + escapeHtml(payload.regId) + " has been reinstated.") });
+          }
+        }
+      }
+    }
+
     EDITABLE_MEMBER_FIELDS.forEach(field => {
       if (!Object.prototype.hasOwnProperty.call(payload, field)) return;
       const column = getHeaderColumn(auth.sheet, field);
@@ -961,6 +975,9 @@ function adminUpdate(payload) {
     const statusCol = getHeaderColumn(sheet, "paymentStatusDetail");
     const previousStatus = sheet.getRange(row, statusCol).getDisplayValue().trim();
     const paidAmount = validatePaidAmount(payload.paidAmount);
+    if (payload.paymentStatusDetail === "Fully Paid" && (paidAmount === null || paidAmount <= 0)) {
+      throw new Error("A positive paid amount is required for Fully Paid registrations.");
+    }
     sheet.getRange(row, statusCol).setValue(payload.paymentStatusDetail);
     sheet.getRange(row, getHeaderColumn(sheet, "paymentStatus")).setValue(payload.paymentStatusDetail);
     if (paidAmount !== null) sheet.getRange(row, getHeaderColumn(sheet, "paidAmount")).setValue(paidAmount);
@@ -996,14 +1013,45 @@ function adminBulkUpdate(payload) {
     }
     const sheet = getOrCreateSheet();
     const regCol = getHeaderColumn(sheet, "regId");
-    let updated = 0;
+    const paidAmounts = payload.paidAmounts && typeof payload.paidAmounts === "object" ? payload.paidAmounts : {};
+    const matchedRows = [];
     payload.regIds.forEach(regId => {
+      let matchedRow = null;
       for (let row = 2; row <= sheet.getLastRow(); row++) {
-        if (String(sheet.getRange(row, regCol).getDisplayValue()).trim() !== String(regId).trim()) continue;
+        if (String(sheet.getRange(row, regCol).getDisplayValue()).trim() === String(regId).trim()) {
+          matchedRow = row;
+          break;
+        }
+      }
+      if (!matchedRow) throw new Error("Registration not found: " + regId);
+      if (payload.paymentStatusDetail === "Fully Paid") {
+        if (!Object.prototype.hasOwnProperty.call(paidAmounts, regId)) {
+          throw new Error("A paid amount is required for each Fully Paid registration.");
+        }
+        const paidAmount = validatePaidAmount(paidAmounts[regId]);
+        if (paidAmount === null || paidAmount <= 0) {
+          throw new Error("A positive paid amount is required for each Fully Paid registration.");
+        }
+      }
+      matchedRows.push({ regId: String(regId), row: matchedRow });
+    });
+    let updated = 0;
+    matchedRows.forEach(item => {
+      const regId = item.regId;
+      const row = item.row;
         const statusCol = getHeaderColumn(sheet, "paymentStatusDetail");
         const previousStatus = sheet.getRange(row, statusCol).getDisplayValue().trim();
+        const paidAmount = payload.paymentStatusDetail === "Fully Paid"
+          ? validatePaidAmount(paidAmounts[regId])
+          : null;
+        if (payload.paymentStatusDetail === "Fully Paid" && (paidAmount === null || paidAmount <= 0)) {
+          throw new Error("A positive paid amount is required for each Fully Paid registration.");
+        }
         sheet.getRange(row, statusCol).setValue(payload.paymentStatusDetail);
         sheet.getRange(row, getHeaderColumn(sheet, "paymentStatus")).setValue(payload.paymentStatusDetail);
+        if (paidAmount !== null) {
+          sheet.getRange(row, getHeaderColumn(sheet, "paidAmount")).setValue(paidAmount);
+        }
         appendAudit(String(regId), "admin", "payment-status-bulk",
           "Payment status: " + previousStatus + " -> " + payload.paymentStatusDetail,
           "Bulk status update");
@@ -1016,11 +1064,39 @@ function adminBulkUpdate(payload) {
           }
         }
         updated++;
-        break;
-      }
     });
     return { status: "success", updated: updated };
   } catch (error) {
+    return { status: "error", message: error.message };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function adminResendConfirmation(payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    adminAuthorized(payload);
+    if (!payload.regId) throw new Error("Registration ID is required.");
+    const sheet = getOrCreateSheet();
+    const regCol = getHeaderColumn(sheet, "regId");
+    let row = null;
+    for (let i = 2; i <= sheet.getLastRow(); i++) {
+      if (String(sheet.getRange(i, regCol).getDisplayValue()).trim() === String(payload.regId).trim()) {
+        row = i;
+        break;
+      }
+    }
+    if (!row) throw new Error("Registration not found.");
+    if (sheet.getRange(row, getHeaderColumn(sheet, "paymentStatusDetail")).getDisplayValue().trim() !== "Fully Paid") {
+      throw new Error("Resend is available only for Fully Paid registrations.");
+    }
+    sendConfirmedRegistrationEmail(sheet, row);
+    appendAudit(payload.regId, "admin", "confirmation-email-resend", "Status: sent", "Confirmation itinerary resent");
+    return { status: "success" };
+  } catch (error) {
+    appendAudit(payload.regId || "", "admin", "confirmation-email-resend", "Status: failed", error.message);
     return { status: "error", message: error.message };
   } finally {
     lock.releaseLock();
@@ -1049,6 +1125,7 @@ function sendPaymentStageReminders(limit) {
     headers.forEach((header, index) => registration[header] = row[index]);
     if (!registration.email || registration.registrationStatus === "Cancelled") continue;
     const status = registration.paymentStatusDetail || registration.paymentStatus || "Pending";
+    if (status === "Fully Paid") continue;
     const reminderKey = "reminder:" + hashValue(registration.regId + "|" + status);
     if (cache.get(reminderKey)) continue;
     let title = "";
@@ -1065,6 +1142,14 @@ function sendPaymentStageReminders(limit) {
       title = "Payment Proof Under Review";
       body = "Your payment confirmation for " + escapeHtml(registration.regId) +
         " is under review. We will email you once verification is complete.";
+    } else if (status === "Partially Paid") {
+      const paid = Number(registration.paidAmount) || 0;
+      const remaining = Math.max(0, Number(registration.amountDueNow) - paid);
+      title = "Partial Payment Reminder";
+      body = "Your registration " + escapeHtml(registration.regId) +
+        " is partially paid ($" + paid + " recorded). " +
+        (remaining > 0 ? "The remaining balance is $" + remaining + ". " : "") +
+        "Please upload or update your payment confirmation when the balance is complete.";
     } else {
       continue;
     }

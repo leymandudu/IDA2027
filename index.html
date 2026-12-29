@@ -905,6 +905,12 @@
               <span>Payable Later</span><strong id="confPayLater">$0</strong>
             </div>
             <div class="summary-row"><span>Payment Status</span><strong id="confStatus">Pending</strong></div>
+            <div class="summary-row"><span>Category</span><strong id="confCategory">—</strong></div>
+            <div class="summary-row"><span>Household</span><strong id="confHousehold">—</strong></div>
+            <div class="summary-row"><span>Convention Days</span><strong id="confDays">—</strong></div>
+            <div class="summary-row"><span>Meal Preference</span><strong id="confMeal">—</strong></div>
+            <div class="summary-row"><span>Allergies</span><strong id="confAllergies">—</strong></div>
+            <div class="summary-row"><span>Souvenirs</span><strong id="confSouvenirs">—</strong></div>
           </div>
 
           <div class="alert info" id="confModeNote">
@@ -1030,6 +1036,7 @@
     const PRICES = { cap: 30, gele: 50, shirt: 50 };
     const LOCAL_STORAGE_KEY = "iw2027_local_registrations";
     const DRAFT_STORAGE_KEY = "iw2027_registration_draft";
+    const PENDING_REQUEST_KEY = "iw2027_pending_request";
     const DRAFTABLE_IDS = ["memberName","email","phone","category","adults","children","dayFri","daySat","daySun","qtyCap","qtyGele","mealPref","allergies","souvenirPayChoice","zelleRef","privacyConsent"];
 
     function appNotify(message, type = "success") {
@@ -1375,7 +1382,13 @@
         "Applicant: " + document.getElementById("confName").textContent,
         "Email: " + document.getElementById("confEmail").textContent,
         "Amount Due Now: " + document.getElementById("confDueNow").textContent,
-        "Payment Status: " + document.getElementById("confStatus").textContent
+        "Payment Status: " + document.getElementById("confStatus").textContent,
+        "Category: " + document.getElementById("confCategory").textContent,
+        "Household: " + document.getElementById("confHousehold").textContent,
+        "Convention Days: " + document.getElementById("confDays").textContent,
+        "Meal Preference: " + document.getElementById("confMeal").textContent,
+        "Allergies: " + document.getElementById("confAllergies").textContent,
+        "Souvenirs: " + document.getElementById("confSouvenirs").textContent
       ].join("\n");
     }
 
@@ -1670,8 +1683,10 @@
         amountPayableLater: v.payLater,
         adminEmail: ADMIN_EMAIL,
         submittedAt: new Date().toISOString(),
-        requestId: (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
+        requestId: sessionStorage.getItem(PENDING_REQUEST_KEY) ||
+          (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
       };
+      sessionStorage.setItem(PENDING_REQUEST_KEY, payload.requestId);
 
       submitBtn.disabled = true;
       submitBtn.textContent = "Submitting…";
@@ -1686,7 +1701,6 @@
         if (!API_URL || !API_URL.startsWith("https://")) {
           regId = `IDA2027-LOCAL-${String(Math.floor(1000 + Math.random() * 9000))}`;
           isDemo = true;
-          saveLocalSubmission(payload, regId);
         } else {
           const data = await submitViaPost(payload);
           if (data.status !== "success") {
@@ -1696,6 +1710,7 @@
           portalToken = data.portalToken || "";
           emailStatus = data.emailStatus || "";
         }
+        sessionStorage.removeItem(PENDING_REQUEST_KEY);
         if (!isDemo && document.getElementById("souvenirPayChoice").value === "now") {
           const registrationProof = document.getElementById("registrationProof").files[0];
           if (registrationProof) {
@@ -1716,9 +1731,22 @@
         document.getElementById("confDueNow").textContent = `$${v.payNow}`;
         document.getElementById("confPayLater").textContent = `$${v.payLater}`;
         document.getElementById("confLaterRow").style.display = v.payLater > 0 ? "flex" : "none";
+        document.getElementById("confCategory").textContent = v.category || "—";
+        document.getElementById("confHousehold").textContent =
+          (v.adults || 0) + " adult(s), " + (v.children || 0) + " child(ren)";
+        document.getElementById("confDays").textContent = v.days || "—";
+        document.getElementById("confMeal").textContent = v.mealPref || "Not specified";
+        document.getElementById("confAllergies").textContent = v.allergies || "None";
+        document.getElementById("confSouvenirs").textContent =
+          "Caps: " + (v.cap || 0) +
+          "; Gele: " + (v.gele || 0) +
+          "; Shirts: " + (v.shirt || 0) +
+          (v.shirtSize ? "; Sizes: " + v.shirtSize : "");
         document.getElementById("confStatus").textContent = isDemo
           ? "Local only — not sent to Google Sheets"
-          : (v.zelleRef ? "Payment Submitted (Pending Verification)" : "Pending Payment");
+          : (proofUploadStatus && proofUploadStatus.includes("Payment confirmation uploaded.")
+            ? "Payment Submitted (Pending Verification)"
+            : (v.zelleRef ? "Payment Submitted (Pending Verification)" : "Pending Payment"));
         const timelineProof = document.getElementById("timelineProof");
         const timelinePaid = document.getElementById("timelinePaid");
         const timelineConfirmed = document.getElementById("timelineConfirmed");
@@ -1747,12 +1775,12 @@
         showStep(4);
       } catch (err) {
         if (String(err.message).toLowerCase().includes("failed to fetch")) {
-          const pendingId = `IDA2027-PENDING-${Date.now()}`;
-          saveLocalSubmission(payload, pendingId);
+          sessionStorage.setItem(PENDING_REQUEST_KEY, payload.requestId);
+          sessionStorage.setItem(PENDING_REQUEST_KEY + "_payload", JSON.stringify(payload));
           errorBox.textContent =
             "Submission error: the Google Apps Script service could not be reached from this browser. " +
-            "This entry was saved locally on this device but was not sent to Google Sheets. " +
-            "Please try again, or download the local backup below.";
+            "This entry is temporarily held in this browser session. " +
+            "Please try again; the same request ID will be reused.";
           document.getElementById("exportPendingLocalBtn").style.display = "inline-flex";
         } else {
           errorBox.textContent = "Submission error: " + err.message;
