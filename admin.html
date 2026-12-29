@@ -178,7 +178,8 @@
       '<td><input type="checkbox" class="rowSelect" data-id="'+escapeHtml(r.regId)+'"></td>'+
       cols.map(c=>c==="paymentProofUrl"&&r[c]?'<td><a class="proof-link" href="'+escapeHtml(r[c])+'" target="_blank" rel="noopener noreferrer">View proof</a></td>':"<td>"+escapeHtml(r[c])+"</td>").join("")+
       "<td><select class=\"status\" data-id=\""+escapeHtml(r.regId)+"\">"+["Pending","Pending Verification","Partially Paid","Fully Paid","Rejected"].map(s=>"<option"+(s===(r.paymentStatusDetail||r.paymentStatus)?" selected":"")+">"+s+"</option>").join("")+
-      '</select><input type="number" min="0" step="0.01" class="paid" data-id="'+escapeHtml(r.regId)+'" value="'+escapeHtml(r.paidAmount||0)+'"> <button class="save" data-id="'+escapeHtml(r.regId)+'">Save</button></td></tr>').join("");
+      '</select><input type="number" min="0" step="0.01" class="paid" data-id="'+escapeHtml(r.regId)+'" value="'+escapeHtml(r.paidAmount||0)+'"> <button class="save" data-id="'+escapeHtml(r.regId)+'">Save</button>'+
+      ((r.paymentStatusDetail||r.paymentStatus)==="Fully Paid"?' <button class="secondary resend" data-id="'+escapeHtml(r.regId)+'">Resend email</button>':'')+'</td></tr>').join("");
     document.getElementById("bulkSave").disabled=!visible.length;
   }
   document.getElementById("load").onclick=async()=>{
@@ -196,6 +197,15 @@
     }
   });
   document.getElementById("table").onclick=async e=>{
+    if(e.target.classList.contains("resend")){
+      if(!await confirmAction("Resend the Fully Paid registration confirmation email?","Resend confirmation"))return;
+      try{
+        const data=await call({...credentials(),action:"adminResendConfirmation",regId:e.target.dataset.id});
+        if(data.status!=="success")throw new Error(data.message||"Resend failed");
+        notify("Confirmation email resent.","success");
+      }catch(err){notify(err.message,"error");}
+      return;
+    }
     if(!e.target.classList.contains("save"))return;
     const tr=e.target.closest("tr"),status=tr.querySelector("select").value,paid=tr.querySelector(".paid").value;
     if(status==="Fully Paid"&&!await confirmAction("Mark this registration Fully Paid and send the confirmation itinerary?","Confirm payment"))return;
@@ -207,7 +217,16 @@
     if(status==="Fully Paid"&&!await confirmAction("Mark "+ids.length+" selected registration(s) Fully Paid and send confirmation emails?","Confirm bulk payment"))return;
     if(status!=="Fully Paid"&&!await confirmAction("Update "+ids.length+" selected registration(s) to "+status+"?","Confirm bulk update"))return;
     try{
-      const data=await call({...credentials(),action:"adminBulkUpdate",regIds:ids,paymentStatusDetail:status});
+      const paidAmounts={};
+      if(status==="Fully Paid"){
+        ids.forEach(id=>{
+          const input=document.querySelector('.paid[data-id="'+CSS.escape(id)+'"]');
+          paidAmounts[id]=input ? input.value : "";
+        });
+        const missing=Object.values(paidAmounts).some(value=>String(value).trim()===""||Number(value)<=0);
+        if(missing){notify("Enter a positive paid amount for every selected registration.","error");return;}
+      }
+      const data=await call({...credentials(),action:"adminBulkUpdate",regIds:ids,paymentStatusDetail:status,paidAmounts});
       if(data.status!=="success")throw new Error(data.message||"Bulk update failed");
       notify(data.updated+" registrations updated to "+status,"success");
       await document.getElementById("load").onclick();
