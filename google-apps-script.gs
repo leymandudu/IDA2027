@@ -70,14 +70,61 @@ function paymentUploadPage(parameters) {
 <title>IDA2027 Payment Confirmation Upload</title>
 <style>body{font-family:Arial,sans-serif;background:#f1f5f9;margin:0;padding:24px;color:#0f172a}.card{max-width:620px;margin:auto;background:#fff;border-radius:12px;padding:24px}.field{margin-bottom:14px}label{display:block;font-weight:bold;margin-bottom:6px}input{box-sizing:border-box;width:100%;padding:10px;border:1px solid #94a3b8;border-radius:8px}button{padding:10px 14px;border:0;border-radius:8px;background:#14532d;color:white;font-weight:bold}.hint{color:#475569;font-size:.9rem}</style>
 </head><body><div class="card"><h1>Payment Confirmation Upload</h1>
-<p class="hint">Upload a PDF, JPG, or PNG file no larger than 5 MB.</p>
-<form action="${ScriptApp.getService().getUrl()}" method="post" enctype="multipart/form-data">
-<input type="hidden" name="action" value="paymentHtmlUpload">
-<div class="field"><label for="regId">Registration ID</label><input id="regId" name="regId" value="${prefilledRegId}" required></div>
-<div class="field"><label for="email">Email</label><input id="email" name="email" type="email" value="${prefilledEmail}" required></div>
-<div class="field"><label for="proofFile">Payment confirmation</label><input id="proofFile" name="proofFile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required></div>
-<div class="field"><label for="paidAmount">Amount paid (optional)</label><input id="paidAmount" name="paidAmount" type="number" min="0" step="0.01"></div>
-<button type="submit">Upload confirmation</button></form></div></body></html>`;
+<p class="hint">Upload a PDF, JPG, or PNG file no larger than 10 MB.</p>
+<form id="uploadForm">
+<div class="field"><label for="regId">Registration ID</label><input id="regId" value="${prefilledRegId}" required></div>
+<div class="field"><label for="email">Email</label><input id="email" type="email" value="${prefilledEmail}" required></div>
+<div class="field"><label for="proofFile">Payment confirmation</label><input id="proofFile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required></div>
+<div class="field"><label for="paidAmount">Amount paid (optional)</label><input id="paidAmount" type="number" min="0" step="0.01"></div>
+<button id="submitButton" type="submit">Upload confirmation</button></form>
+<p id="message" role="status"></p></div>
+<script>
+var form = document.getElementById("uploadForm");
+var button = document.getElementById("submitButton");
+var message = document.getElementById("message");
+function field(id) { return document.getElementById(id).value.trim(); }
+function finish(text, ok) {
+  message.textContent = text;
+  message.style.color = ok ? "#14532d" : "#b91c1c";
+  button.disabled = ok;
+}
+form.addEventListener("submit", function (event) {
+  event.preventDefault();
+  var file = document.getElementById("proofFile").files[0];
+  if (!file) return finish("Please choose a file.", false);
+  if (["application/pdf", "image/jpeg", "image/png"].indexOf(file.type) === -1) {
+    return finish("Only PDF, JPG, and PNG files are allowed.", false);
+  }
+  if (file.size > 10 * 1024 * 1024) return finish("The file must be 10 MB or smaller.", false);
+  button.disabled = true;
+  message.style.color = "#475569";
+  message.textContent = "Uploading, please wait...";
+  var reader = new FileReader();
+  reader.onerror = function () { finish("Could not read the file.", false); };
+  reader.onload = function () {
+    google.script.run
+      .withSuccessHandler(function (result) {
+        if (result && result.status === "success") {
+          finish("Uploaded. Status: Pending Verification.", true);
+        } else {
+          finish("Upload failed: " + ((result && result.message) || "Unknown storage error."), false);
+        }
+      })
+      .withFailureHandler(function (error) {
+        finish("Upload failed: " + (error && error.message ? error.message : String(error)), false);
+      })
+      .paymentUpload({
+        regId: field("regId"),
+        email: field("email"),
+        paidAmount: field("paidAmount"),
+        fileName: file.name,
+        mimeType: file.type,
+        dataBase64: reader.result.split(",")[1]
+      });
+  };
+  reader.readAsDataURL(file);
+});
+</script></body></html>`;
   return HtmlService.createHtmlOutput(html).setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
@@ -93,6 +140,12 @@ function javascript(callback, data) {
 
 function doPost(e) {
   if (e.parameter && e.parameter.action === "paymentHtmlUpload") return paymentHtmlUploadPost(e);
+
+  // Route any action sent via POST (paymentUpload, paymentUploadChunk, paymentUploadFinalize, etc.)
+  let body = null;
+  try { body = JSON.parse(e.postData.contents); } catch (err) {}
+  if (body && body.action) return json(routePayload(body));
+
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
@@ -153,15 +206,19 @@ function doPost(e) {
     let emailStatus = "not_sent";
     try {
       const subject = "IWOLAND 2027 Registration " + regId;
-      const body = [
+      const bodyText = [
         "Registration ID: " + regId,
         "Name: " + payload.memberName,
         "Email: " + payload.email,
         "Amount Due Now: $" + payload.payNow,
-        "Payment Status: " + paymentStatus
+        "Payment Status: " + paymentStatus,
+        "",
+        "Upload your payment confirmation here:",
+        ScriptApp.getService().getUrl() + "?page=paymentUpload&regId=" + encodeURIComponent(regId) +
+          "&email=" + encodeURIComponent(payload.email)
       ].join("\n");
-      if (payload.email) MailApp.sendEmail(payload.email, subject, body);
-      if (NOTIFY_ADMIN_EMAIL) MailApp.sendEmail(NOTIFY_ADMIN_EMAIL, subject, body);
+      if (payload.email) MailApp.sendEmail(payload.email, subject, bodyText);
+      if (NOTIFY_ADMIN_EMAIL) MailApp.sendEmail(NOTIFY_ADMIN_EMAIL, subject, bodyText);
       emailStatus = "sent";
     } catch (emailError) {
       emailStatus = "failed: " + emailError.message;
@@ -188,7 +245,7 @@ function paymentHtmlUploadPost(e) {
     const file = e.files && e.files.proofFile;
     if (!file) throw new Error("A payment confirmation file is required.");
     if (!ALLOWED_PROOF_TYPES.includes(file.getContentType())) throw new Error("Only PDF, JPG, and PNG files are allowed.");
-    if (file.getBytes().length > 5 * 1024 * 1024) throw new Error("Payment confirmation must be 5 MB or smaller.");
+    if (file.getBytes().length > 10 * 1024 * 1024) throw new Error("Payment confirmation must be 10 MB or smaller.");
 
     const proofFolder = DriveApp.getFolderById(PAYMENT_PROOF_FOLDER_ID);
     const storedFile = proofFolder.createFile(file);
@@ -197,6 +254,7 @@ function paymentHtmlUploadPost(e) {
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofName")).setValue(file.getName());
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofUrl")).setValue(storedFile.getUrl());
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatusDetail")).setValue("Pending Verification");
+    auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatus")).setValue("Pending Verification");
     if (payload.paidAmount !== undefined && payload.paidAmount !== "") {
       auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paidAmount")).setValue(Number(payload.paidAmount));
     }
@@ -232,7 +290,7 @@ function getOrCreateSheet() {
 
 function ensureHeaders(sheet, headers) {
   const current = sheet.getLastColumn() ? sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0] : [];
-  headers.forEach((header, index) => {
+  headers.forEach((header) => {
     if (!current.includes(header)) sheet.getRange(1, sheet.getLastColumn() + 1).setValue(header);
   });
   if (sheet.getLastColumn() < headers.length) sheet.insertColumnsAfter(sheet.getLastColumn(), headers.length - sheet.getLastColumn());
@@ -455,18 +513,21 @@ function paymentUpload(payload) {
     if (!payload.fileName || !payload.mimeType || !payload.dataBase64) throw new Error("A payment proof file is required.");
     if (!ALLOWED_PROOF_TYPES.includes(payload.mimeType)) throw new Error("Only PDF, JPG, and PNG files are allowed.");
     const data = Utilities.base64Decode(payload.dataBase64);
-    if (data.length > 5 * 1024 * 1024) throw new Error("Payment proof must be 5 MB or smaller.");
+    if (data.length > 10 * 1024 * 1024) throw new Error("Payment proof must be 10 MB or smaller.");
 
     const proofFolder = DriveApp.getFolderById(PAYMENT_PROOF_FOLDER_ID);
-    const file = proofFolder.createFile(Utilities.newBlob(data, payload.mimeType, payload.fileName));
+    const file = proofFolder.createFile(Utilities.newBlob(data, payload.mimeType, payload.regId + "-" + payload.fileName));
     const url = file.getUrl();
 
     const proofNameCol = getHeaderColumn(auth.sheet, "paymentProofName");
     const proofUrlCol = getHeaderColumn(auth.sheet, "paymentProofUrl");
-    const statusCol = getHeaderColumn(auth.sheet, "paymentStatusDetail");
+    const statusDetailCol = getHeaderColumn(auth.sheet, "paymentStatusDetail");
+    const statusCol = getHeaderColumn(auth.sheet, "paymentStatus");
     const paidCol = getHeaderColumn(auth.sheet, "paidAmount");
+
     auth.sheet.getRange(auth.row, proofNameCol).setValue(payload.fileName);
     auth.sheet.getRange(auth.row, proofUrlCol).setValue(url);
+    auth.sheet.getRange(auth.row, statusDetailCol).setValue("Pending Verification");
     auth.sheet.getRange(auth.row, statusCol).setValue("Pending Verification");
     if (payload.paidAmount !== undefined && payload.paidAmount !== null && payload.paidAmount !== "") {
       auth.sheet.getRange(auth.row, paidCol).setValue(Number(payload.paidAmount));
@@ -480,7 +541,7 @@ function paymentUpload(payload) {
   }
 }
 
-const UPLOAD_CHUNK_BYTES = 8 * 1024;
+const UPLOAD_CHUNK_BYTES = 16 * 1024;
 
 function paymentUploadChunk(payload) {
   try {
@@ -490,7 +551,7 @@ function paymentUploadChunk(payload) {
     }
     if (!/^[A-Za-z0-9_-]{8,80}$/.test(payload.uploadId)) throw new Error("Invalid upload key.");
     const index = Number(payload.index);
-    if (!Number.isInteger(index) || index < 0 || index > 127) throw new Error("Invalid upload chunk index.");
+    if (!Number.isInteger(index) || index < 0 || index > 63) throw new Error("Invalid upload chunk index.");
     const cache = CacheService.getScriptCache();
     cache.put("proof:" + hashValue(payload.uploadId + "|" + payload.regId) + ":" + index, payload.chunkBase64, 600);
     cache.put("proofmeta:" + hashValue(payload.uploadId + "|" + payload.regId),
@@ -512,14 +573,14 @@ function paymentUploadFinalize(payload) {
     const meta = JSON.parse(cache.get("proofmeta:" + uploadHash) || "{}");
     if (!ALLOWED_PROOF_TYPES.includes(payload.mimeType || meta.mimeType)) throw new Error("Only PDF, JPG, and PNG files are allowed.");
     const totalChunks = Number(payload.totalChunks);
-    if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 128) throw new Error("Invalid upload.");
+    if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 64) throw new Error("Invalid upload.");
     const bytes = [];
     for (let i = 0; i < totalChunks; i++) {
       const chunk = cache.get("proof:" + uploadHash + ":" + i);
       if (chunk == null) throw new Error("Upload is incomplete.");
       Array.prototype.push.apply(bytes, Utilities.base64Decode(chunk));
     }
-    if (bytes.length > 1024 * 1024) throw new Error("Payment proof must be 1 MB or smaller.");
+    if (bytes.length > 10 * 1024 * 1024) throw new Error("Payment proof must be 10 MB or smaller.");
 
     const proofFolder = DriveApp.getFolderById(PAYMENT_PROOF_FOLDER_ID);
     const fileName = payload.fileName || meta.fileName || "payment-proof";
@@ -528,6 +589,7 @@ function paymentUploadFinalize(payload) {
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofName")).setValue(fileName);
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofUrl")).setValue(file.getUrl());
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatusDetail")).setValue("Pending Verification");
+    auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatus")).setValue("Pending Verification");
     if (payload.paidAmount !== undefined && payload.paidAmount !== null && payload.paidAmount !== "") {
       auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paidAmount")).setValue(Number(payload.paidAmount));
     }
