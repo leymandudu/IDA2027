@@ -85,6 +85,14 @@ function routePayload(payload) {
   if (payload.action === "adminUpdate") return adminUpdate(payload);
   if (payload.action === "adminBulkUpdate") return adminBulkUpdate(payload);
   if (payload.action === "adminSendReminders") return adminSendReminders(payload);
+  if (payload.action === "adminTriggerStatus") {
+    try {
+      adminAuthorized(payload);
+      return getDailyReminderStatus();
+    } catch (error) {
+      return { status: "error", message: error.message };
+    }
+  }
   if (payload.action === "adminSetupTriggers") {
     try {
       adminAuthorized(payload);
@@ -1079,9 +1087,30 @@ function setupGoLiveTriggers() {
     return true;
   } catch (error) {
     throw new Error(
-      "Daily reminders are not authorized yet. Redeploy the Apps Script with " +
-      "script.scriptapp permission and authorize the project, then enable daily reminders again."
+      "Daily reminder authorization failed: " + (error && error.message ? error.message : String(error)) +
+      ". In Apps Script, show appsscript.json, add " +
+      "https://www.googleapis.com/auth/script.scriptapp, save, run setupDailyPaymentReminders once, " +
+      "approve Google permissions, and redeploy a new Web App version."
     );
+  }
+}
+
+function getDailyReminderStatus() {
+  try {
+    const triggers = ScriptApp.getProjectTriggers();
+    const trigger = triggers.find(item =>
+      item.getHandlerFunction() === "sendScheduledPaymentReminders");
+    return {
+      status: "success",
+      enabled: !!trigger,
+      triggerCount: triggers.length
+    };
+  } catch (error) {
+    return {
+      status: "error",
+      message: "Script trigger permission missing: " +
+        (error && error.message ? error.message : String(error))
+    };
   }
 }
 
