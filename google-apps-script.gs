@@ -342,9 +342,51 @@ function sendPaymentUploadNotifications(sheet, row, fileName, paidAmount) {
   }
 }
 
+function formatShirtSelections(value) {
+  if (value === undefined || value === null || String(value).trim() === "") return "None";
+  let selections = value;
+  if (typeof selections === "string") {
+    const text = selections.trim();
+    try {
+      selections = JSON.parse(text);
+    } catch (error) {
+      if (/^[A-Za-z0-9+]+:\d+(,\s*[A-Za-z0-9+]+:\d+)*$/.test(text)) {
+        selections = text.split(",").map(part => {
+          const match = /^([A-Za-z0-9+]+):(\d+)$/.exec(part.trim());
+          return match ? { size: match[1], quantity: Number(match[2]) } : null;
+        }).filter(Boolean);
+      } else {
+        return text;
+      }
+    }
+  }
+  if (!Array.isArray(selections)) {
+    if (typeof selections === "object") {
+      selections = Object.keys(selections).map(size => ({
+        size: size,
+        quantity: Number(selections[size]) || 0
+      }));
+    } else {
+      return String(selections);
+    }
+  }
+  const formatted = selections
+    .map(item => {
+      if (!item || typeof item !== "object") return null;
+      const size = item.size || item.name || item.label;
+      const quantity = Number(item.quantity);
+      if (!size || !Number.isFinite(quantity) || quantity <= 0) return null;
+      return size + " \u00d7 " + quantity;
+    })
+    .filter(Boolean);
+  return formatted.length ? formatted.join(", ") : "None";
+}
+
 function sendConfirmedRegistrationEmail(sheet, row) {
   const registration = rowObject(sheet, row);
-  const shirtSelections = registration.shirtSelections || registration.shirtSize || "None";
+  const shirtSelections = formatShirtSelections(
+    registration.shirtSelections || registration.shirtSize
+  );
   const souvenirs = [
     "Convention caps: " + (registration.cap || "0"),
     "Ladies' convention gele: " + (registration.gele || "0"),
