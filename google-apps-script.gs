@@ -26,17 +26,29 @@ const SERVER_PRICES = { cap: 30, gele: 50, shirt: 50 };
 
 function validatePaymentProofBytes(bytes, mimeType) {
   if (!bytes || bytes.length > 10 * 1024 * 1024) throw new Error("Payment proof must be 10 MB or smaller.");
-  const signature = Array.prototype.slice.call(bytes, 0, 8);
+  const signature = Array.prototype.slice.call(bytes, 0, 8).map(value => Number(value) & 255);
   if (mimeType === "application/pdf") {
     if (String.fromCharCode.apply(null, signature).indexOf("%PDF-") !== 0) throw new Error("The PDF file signature is invalid.");
   } else if (mimeType === "image/jpeg") {
-    if (!(signature[0] === 255 && signature[1] === 216 && signature[2] === 255)) throw new Error("The JPG file signature is invalid.");
+    if (!(signature[0] === 255 && signature[1] === 216)) throw new Error("The JPG file signature is invalid.");
   } else if (mimeType === "image/png") {
     const png = [137,80,78,71,13,10,26,10];
     if (!png.every((value, index) => signature[index] === value)) throw new Error("The PNG file signature is invalid.");
   } else {
     throw new Error("Only PDF, JPG, and PNG files are allowed.");
   }
+}
+
+function normalizeProofMimeType(mimeType, fileName) {
+  const normalized = String(mimeType || "").trim().toLowerCase();
+  if (normalized === "image/jpg" || normalized === "image/pjpeg") return "image/jpeg";
+  if (!normalized || normalized === "application/octet-stream") {
+    const extension = String(fileName || "").toLowerCase().split(".").pop();
+    if (extension === "jpg" || extension === "jpeg") return "image/jpeg";
+    if (extension === "png") return "image/png";
+    if (extension === "pdf") return "application/pdf";
+  }
+  return normalized;
 }
 
 function validatePaidAmount(value) {
@@ -139,7 +151,18 @@ form.addEventListener("submit", function (event) {
   event.preventDefault();
   var file = document.getElementById("proofFile").files[0];
   if (!file) return finish("Please choose a file.", false);
-  if (["application/pdf", "image/jpeg", "image/png"].indexOf(file.type) === -1) {
+  var normalizedProofMimeType = file.type === "image/jpg" || file.type === "image/pjpeg"
+    ? "image/jpeg"
+    : file.type;
+  if (!normalizedProofMimeType || normalizedProofMimeType === "application/octet-stream") {
+    var proofExtension = file.name.toLowerCase().split(".").pop();
+    normalizedProofMimeType = proofExtension === "jpg" || proofExtension === "jpeg"
+      ? "image/jpeg"
+      : proofExtension === "png" ? "image/png"
+      : proofExtension === "pdf" ? "application/pdf"
+      : "";
+  }
+  if (["application/pdf", "image/jpeg", "image/png"].indexOf(normalizedProofMimeType) === -1) {
     return finish("Only PDF, JPG, and PNG files are allowed.", false);
   }
   if (file.size > 10 * 1024 * 1024) return finish("The file must be 10 MB or smaller.", false);
@@ -166,7 +189,7 @@ form.addEventListener("submit", function (event) {
         portalToken: field("portalToken"),
         paidAmount: field("paidAmount"),
         fileName: file.name,
-        mimeType: file.type,
+        mimeType: normalizedProofMimeType,
         dataBase64: reader.result.split(",")[1]
       });
   };
@@ -299,11 +322,12 @@ function paymentHtmlUploadPost(e) {
     const auth = getAuthorizedMemberRow(payload);
     const file = e.files && e.files.proofFile;
     if (!file) throw new Error("A payment confirmation file is required.");
-    if (!ALLOWED_PROOF_TYPES.includes(file.getContentType())) throw new Error("Only PDF, JPG, and PNG files are allowed.");
-    validatePaymentProofBytes(file.getBytes(), file.getContentType());
+    const proofMimeType = normalizeProofMimeType(file.getContentType());
+    if (!ALLOWED_PROOF_TYPES.includes(proofMimeType)) throw new Error("Only PDF, JPG, and PNG files are allowed.");
+    validatePaymentProofBytes(file.getBytes(), proofMimeType);
 
     const proofFolder = getPaymentProofFolder();
-    const storedFile = proofFolder.createFile(Utilities.newBlob(file.getBytes(), file.getContentType(), payload.regId + "-payment-proof-" + Utilities.getUuid()));
+    const storedFile = proofFolder.createFile(Utilities.newBlob(file.getBytes(), proofMimeType, payload.regId + "-payment-proof-" + Utilities.getUuid()));
 
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofName")).setValue(file.getName());
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofUrl")).setValue(storedFile.getUrl());
@@ -771,6 +795,7 @@ function paymentUpload(payload) {
   try {
     const auth = getAuthorizedMemberRow(payload);
     if (!payload.fileName || !payload.mimeType || !payload.dataBase64) throw new Error("A payment proof file is required.");
+    payload.mimeType = normalizeProofMimeType(payload.mimeType, payload.fileName);
     if (!ALLOWED_PROOF_TYPES.includes(payload.mimeType)) throw new Error("Only PDF, JPG, and PNG files are allowed.");
     const data = Utilities.base64Decode(payload.dataBase64);
     validatePaymentProofBytes(data, payload.mimeType);
@@ -833,7 +858,8 @@ function paymentUploadFinalize(payload) {
     const uploadHash = hashValue(payload.uploadId + "|" + payload.regId);
     const cache = CacheService.getScriptCache();
     const meta = JSON.parse(cache.get("proofmeta:" + uploadHash) || "{}");
-    if (!ALLOWED_PROOF_TYPES.includes(payload.mimeType || meta.mimeType)) throw new Error("Only PDF, JPG, and PNG files are allowed.");
+    payload.mimeType = normalizeProofMimeType(payload.mimeType || meta.mimeType, payload.fileName || meta.fileName);
+    if (!ALLOWED_PROOF_TYPES.includes(payload.mimeType)) throw new Error("Only PDF, JPG, and PNG files are allowed.");
     const totalChunks = Number(payload.totalChunks);
     if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 64) throw new Error("Invalid upload.");
     const bytes = [];

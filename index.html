@@ -1556,7 +1556,18 @@
         return;
       }
       const allowedTypes = ["application/pdf", "image/jpeg", "image/png"];
-      if (!allowedTypes.includes(file.type)) {
+      let normalizedMimeType = file.type === "image/jpg" || file.type === "image/pjpeg"
+        ? "image/jpeg"
+        : file.type;
+      if (!normalizedMimeType || normalizedMimeType === "application/octet-stream") {
+        const extension = file.name.toLowerCase().split(".").pop();
+        normalizedMimeType = extension === "jpg" || extension === "jpeg"
+          ? "image/jpeg"
+          : extension === "png" ? "image/png"
+          : extension === "pdf" ? "application/pdf"
+          : "";
+      }
+      if (!allowedTypes.includes(normalizedMimeType)) {
         result.textContent = "Only PDF, JPG, and PNG files are allowed.";
         result.style.display = "block";
         return;
@@ -1582,7 +1593,7 @@
             action: "paymentUpload",
             ...credentials,
             fileName: file.name,
-            mimeType: file.type,
+            mimeType: normalizedMimeType,
             paidAmount: paidAmount,
             dataBase64: fullBase64
           })
