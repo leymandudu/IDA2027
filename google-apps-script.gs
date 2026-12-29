@@ -36,6 +36,13 @@ function getPaymentProofFolder() {
   }
 }
 
+function testPaymentProofFolderAccess() {
+  const folder = getPaymentProofFolder();
+  console.log("Payment proof folder accessible: " + folder.getName());
+  console.log("Payment proof folder URL: " + folder.getUrl());
+  return folder.getName();
+}
+
 function doGet(e) {
   e = e || { parameter: {} };
   const callback = e.parameter.callback;
