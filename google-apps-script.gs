@@ -88,7 +88,7 @@ function routePayload(payload) {
   if (payload.action === "adminSetupTriggers") {
     try {
       adminAuthorized(payload);
-      setupGoLiveTriggers();
+      setupDailyPaymentReminders();
       return { status: "success" };
     } catch (error) {
       return { status: "error", message: error.message };
@@ -1049,6 +1049,11 @@ function adminUpdate(payload) {
           .create();
       }
       console.log("Daily payment reminder trigger is configured.");
+    }
+
+    // Compatibility alias for older dashboard deployments.
+    function setupDailyPaymentReminders() {
+      setupGoLiveTriggers();
     }
 
     function sendScheduledPaymentReminders() {
