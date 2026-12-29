@@ -918,13 +918,13 @@
       </section>
       <section class="portal-card" id="deletePortal" hidden>
         <h2 class="panel-title">Request Registration Cancellation</h2>
-        <p class="panel-sub">The record is retained for reconciliation and marked cancelled.</p>
+        <p class="panel-sub">The record is retained for reconciliation and marked cancelled. To reinstate a cancelled registration, enter the same Registration ID and email, then select Reinstate Registration.</p>
         <div class="portal-grid">
           <div class="field"><label for="deleteRegId">Registration ID</label><input type="text" id="deleteRegId" placeholder="IDA2027-0001" /></div>
           <div class="field"><label for="deleteEmail">Email</label><input type="email" id="deleteEmail" /></div>
         </div>
         <label class="day-pill"><input type="checkbox" id="deleteConfirm" /> I confirm that I no longer wish to attend and want this registration marked cancelled.</label>
-        <div class="portal-actions" style="margin-top:14px;"><button type="button" class="btn btn-danger" id="deleteSubmit">Cancel Registration</button></div>
+        <div class="portal-actions" style="margin-top:14px;"><button type="button" class="btn btn-danger" id="deleteSubmit">Cancel Registration</button> <button type="button" class="btn btn-primary" id="reinstateSubmit">Reinstate Registration</button></div>
         <div id="deleteResult" class="alert info" style="display:none;"></div>
       </section>
 
@@ -1683,6 +1683,27 @@
       } catch (err) {
         result.textContent = err.message;
         result.style.display = "block";
+      }
+    });
+
+    document.getElementById("reinstateSubmit").addEventListener("click", async () => {
+      const button = document.getElementById("reinstateSubmit");
+      const result = document.getElementById("deleteResult");
+      const regId = document.getElementById("deleteRegId").value.trim();
+      const email = document.getElementById("deleteEmail").value.trim();
+      const show = text => { result.textContent = text; result.style.display = "block"; };
+      if (!regId || !email) return show("Enter the Registration ID and email.");
+      button.disabled = true;
+      show("Reinstating...");
+      try {
+        const data = await submitViaJsonp({ action: "memberUpdate", regId, authEmail: email, registrationStatus: "Active" });
+        if (data.status !== "success") throw new Error(data.message || "Reinstatement failed.");
+        document.getElementById("deleteConfirm").checked = false;
+        show("Registration " + regId + " is active.");
+      } catch (err) {
+        show(err.message);
+      } finally {
+        button.disabled = false;
       }
     });
 
