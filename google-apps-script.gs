@@ -24,6 +24,18 @@ const ALLOWED_PROOF_TYPES = ["application/pdf","image/jpeg","image/png"];
 const SERVER_CATEGORY_FEES = { "Regular Member": 300, "Executive": 500, "Hosting Committee": 500 };
 const SERVER_PRICES = { cap: 30, gele: 50, shirt: 50 };
 
+function getPaymentProofFolder() {
+  try {
+    return DriveApp.getFolderById(PAYMENT_PROOF_FOLDER_ID);
+  } catch (error) {
+    throw new Error(
+      "The payment proof Drive folder cannot be accessed. Reauthorize the Apps Script " +
+      "with Drive permission, confirm that the folder ID is correct, and share the folder " +
+      "with the account that deploys this web app."
+    );
+  }
+}
+
 function doGet(e) {
   e = e || { parameter: {} };
   const callback = e.parameter.callback;
@@ -247,7 +259,7 @@ function paymentHtmlUploadPost(e) {
     if (!ALLOWED_PROOF_TYPES.includes(file.getContentType())) throw new Error("Only PDF, JPG, and PNG files are allowed.");
     if (file.getBytes().length > 10 * 1024 * 1024) throw new Error("Payment confirmation must be 10 MB or smaller.");
 
-    const proofFolder = DriveApp.getFolderById(PAYMENT_PROOF_FOLDER_ID);
+    const proofFolder = getPaymentProofFolder();
     const storedFile = proofFolder.createFile(file);
     storedFile.setName(payload.regId + "-" + file.getName());
 
@@ -515,7 +527,7 @@ function paymentUpload(payload) {
     const data = Utilities.base64Decode(payload.dataBase64);
     if (data.length > 10 * 1024 * 1024) throw new Error("Payment proof must be 10 MB or smaller.");
 
-    const proofFolder = DriveApp.getFolderById(PAYMENT_PROOF_FOLDER_ID);
+    const proofFolder = getPaymentProofFolder();
     const file = proofFolder.createFile(Utilities.newBlob(data, payload.mimeType, payload.regId + "-" + payload.fileName));
     const url = file.getUrl();
 
@@ -582,7 +594,7 @@ function paymentUploadFinalize(payload) {
     }
     if (bytes.length > 10 * 1024 * 1024) throw new Error("Payment proof must be 10 MB or smaller.");
 
-    const proofFolder = DriveApp.getFolderById(PAYMENT_PROOF_FOLDER_ID);
+    const proofFolder = getPaymentProofFolder();
     const fileName = payload.fileName || meta.fileName || "payment-proof";
     const file = proofFolder.createFile(Utilities.newBlob(bytes, payload.mimeType || meta.mimeType, payload.regId + "-" + fileName));
 
