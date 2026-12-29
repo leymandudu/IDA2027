@@ -34,17 +34,28 @@
   const savedAdminEmail=localStorage.getItem("ida2027_admin_email");
   if(savedAdminEmail)document.getElementById("adminEmail").value=savedAdminEmail;
 
-  function call(payload) {
-    return new Promise((resolve,reject)=>{
-      const name = "adminCallback_" + Date.now() + "_" + Math.random().toString(36).slice(2);
-      const script = document.createElement("script");
-      const timer=setTimeout(()=>{cleanup();reject(new Error("Request timed out"));},20000);
-      function cleanup(){clearTimeout(timer);delete window[name];script.remove();}
-      window[name]=data=>{cleanup();resolve(data)};
-      script.onerror=()=>{cleanup();reject(new Error("Service could not be loaded"))};
-      script.src=API_URL+"?callback="+encodeURIComponent(name)+"&payload="+encodeURIComponent(JSON.stringify(payload));
-      document.body.appendChild(script);
-    });
+  async function call(payload) {
+    const controller = new AbortController();
+    const timer=setTimeout(()=>controller.abort(),20000);
+    try {
+      const response=await fetch(API_URL,{
+        method:"POST",
+        headers:{ "Content-Type":"text/plain;charset=utf-8" },
+        body:JSON.stringify(payload),
+        signal:controller.signal
+      });
+      const text=await response.text();
+      let data;
+      try { data=JSON.parse(text); }
+      catch { throw new Error("Service returned an invalid response."); }
+      if(!response.ok)throw new Error(data.message||"Request failed");
+      return data;
+    } catch(error) {
+      if(error.name==="AbortError")throw new Error("Request timed out");
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   function escapeHtml(value) {

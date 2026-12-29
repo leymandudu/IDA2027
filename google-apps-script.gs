@@ -24,6 +24,30 @@ const ALLOWED_PROOF_TYPES = ["application/pdf","image/jpeg","image/png"];
 const SERVER_CATEGORY_FEES = { "Regular Member": 300, "Executive": 500, "Hosting Committee": 500 };
 const SERVER_PRICES = { cap: 30, gele: 50, shirt: 50 };
 
+function validatePaymentProofBytes(bytes, mimeType) {
+  if (!bytes || bytes.length > 10 * 1024 * 1024) throw new Error("Payment proof must be 10 MB or smaller.");
+  const signature = Array.prototype.slice.call(bytes, 0, 8);
+  if (mimeType === "application/pdf") {
+    if (String.fromCharCode.apply(null, signature).indexOf("%PDF-") !== 0) throw new Error("The PDF file signature is invalid.");
+  } else if (mimeType === "image/jpeg") {
+    if (!(signature[0] === 255 && signature[1] === 216 && signature[2] === 255)) throw new Error("The JPG file signature is invalid.");
+  } else if (mimeType === "image/png") {
+    const png = [137,80,78,71,13,10,26,10];
+    if (!png.every((value, index) => signature[index] === value)) throw new Error("The PNG file signature is invalid.");
+  } else {
+    throw new Error("Only PDF, JPG, and PNG files are allowed.");
+  }
+}
+
+function validatePaidAmount(value) {
+  if (value === undefined || value === null || String(value).trim() === "") return null;
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount < 0 || amount > 1000000) {
+    throw new Error("Invalid paid amount.");
+  }
+  return Math.round(amount * 100) / 100;
+}
+
 function getPaymentProofFolder() {
   try {
     return DriveApp.getFolderById(PAYMENT_PROOF_FOLDER_ID);
@@ -45,26 +69,8 @@ function testPaymentProofFolderAccess() {
 
 function doGet(e) {
   e = e || { parameter: {} };
-  const callback = e.parameter.callback;
-  const payloadText = e.parameter.payload;
-
   if (e.parameter.page === "paymentUpload") return paymentUploadPage(e.parameter);
-
-  if (!payloadText) {
-    const result = { status: "success", service: "IDA2027 Registration Backend", timestamp: new Date().toISOString() };
-    return callback ? javascript(callback, result) : json(result);
-  }
-
-  let payload;
-  try {
-    payload = JSON.parse(payloadText);
-  } catch (error) {
-    const result = { status: "error", message: "Invalid JSON payload." };
-    return callback ? javascript(callback, result) : json(result);
-  }
-
-  const result = routePayload(payload);
-  return callback ? javascript(callback, result) : json(result);
+  return json({ status: "success", service: "IDA2027 Registration Backend", timestamp: new Date().toISOString() });
 }
 
 function routePayload(payload) {
@@ -93,6 +99,7 @@ function paymentUploadPage(parameters) {
 <form id="uploadForm">
 <div class="field"><label for="regId">Registration ID</label><input id="regId" value="${prefilledRegId}" required></div>
 <div class="field"><label for="email">Email</label><input id="email" type="email" value="${prefilledEmail}" required></div>
+<div class="field"><label for="portalToken">Secure portal token</label><input id="portalToken" type="password" required></div>
 <div class="field"><label for="proofFile">Payment confirmation</label><input id="proofFile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required></div>
 <div class="field"><label for="paidAmount">Amount paid (optional)</label><input id="paidAmount" type="number" min="0" step="0.01"></div>
 <button id="submitButton" type="submit">Upload confirmation</button></form>
@@ -135,6 +142,7 @@ form.addEventListener("submit", function (event) {
       .paymentUpload({
         regId: field("regId"),
         email: field("email"),
+        portalToken: field("portalToken"),
         paidAmount: field("paidAmount"),
         fileName: file.name,
         mimeType: file.type,
@@ -149,12 +157,6 @@ form.addEventListener("submit", function (event) {
 
 function parseJsonResult(output) {
   return JSON.parse(output.getContent());
-}
-
-function javascript(callback, data) {
-  const safeCallback = /^[A-Za-z_$][A-Za-z0-9_$.]*$/.test(callback) ? callback : "callback";
-  return ContentService.createTextOutput(safeCallback + "(" + JSON.stringify(data) + ");")
-    .setMimeType(ContentService.MimeType.JAVASCRIPT);
 }
 
 function doPost(e) {
@@ -231,6 +233,7 @@ function doPost(e) {
         "Email: " + payload.email,
         "Amount Due Now: $" + payload.payNow,
         "Payment Status: " + paymentStatus,
+        "Secure portal token: " + portalToken,
         "",
         "Upload your payment confirmation here:",
         ScriptApp.getService().getUrl() + "?page=paymentUpload&regId=" + encodeURIComponent(regId) +
@@ -258,24 +261,25 @@ function paymentHtmlUploadPost(e) {
     const payload = {
       regId: e.parameter.regId,
       email: e.parameter.email,
+      portalToken: e.parameter.portalToken,
       paidAmount: e.parameter.paidAmount
     };
     const auth = getAuthorizedMemberRow(payload);
     const file = e.files && e.files.proofFile;
     if (!file) throw new Error("A payment confirmation file is required.");
     if (!ALLOWED_PROOF_TYPES.includes(file.getContentType())) throw new Error("Only PDF, JPG, and PNG files are allowed.");
-    if (file.getBytes().length > 10 * 1024 * 1024) throw new Error("Payment confirmation must be 10 MB or smaller.");
+    validatePaymentProofBytes(file.getBytes(), file.getContentType());
 
     const proofFolder = getPaymentProofFolder();
-    const storedFile = proofFolder.createFile(file);
-    storedFile.setName(payload.regId + "-" + file.getName());
+    const storedFile = proofFolder.createFile(Utilities.newBlob(file.getBytes(), file.getContentType(), payload.regId + "-payment-proof-" + Utilities.getUuid()));
 
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofName")).setValue(file.getName());
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofUrl")).setValue(storedFile.getUrl());
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatusDetail")).setValue("Pending Verification");
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatus")).setValue("Pending Verification");
-    if (payload.paidAmount !== undefined && payload.paidAmount !== "") {
-      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paidAmount")).setValue(Number(payload.paidAmount));
+    const paidAmount = validatePaidAmount(payload.paidAmount);
+    if (paidAmount !== null) {
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paidAmount")).setValue(paidAmount);
     }
     appendAudit(payload.regId, "member", "payment-upload", "paymentStatusDetail: Pending Verification", file.getName());
     sendPaymentUploadNotifications(auth.sheet, auth.row, file.getName(), payload.paidAmount);
@@ -515,12 +519,24 @@ function hashValue(value) {
 function getAuthorizedMemberRow(payload) {
   const authorizationEmail = payload.authEmail || payload.email;
   if (!payload.regId || !authorizationEmail) throw new Error("Registration ID and email are required.");
+  if (!payload.portalToken) throw new Error("The secure portal token is required.");
   const sheet = getOrCreateSheet();
   const regCol = getHeaderColumn(sheet, "regId");
   const emailCol = getHeaderColumn(sheet, "email");
+  const tokenCol = getHeaderColumn(sheet, "portalTokenHash");
+  const suppliedTokenHash = hashValue(String(payload.portalToken).trim());
+  const cache = CacheService.getScriptCache();
+  const throttleKey = "memberfail:" + hashValue(String(payload.regId).trim().toLowerCase());
+  const failures = Number(cache.get(throttleKey) || "0");
+  if (failures >= 10) throw new Error("Too many failed portal attempts. Try again later.");
   for (let row = 2; row <= sheet.getLastRow(); row++) {
     if (String(sheet.getRange(row, regCol).getDisplayValue()).trim() === String(payload.regId).trim() &&
         String(sheet.getRange(row, emailCol).getDisplayValue()).trim().toLowerCase() === String(authorizationEmail).trim().toLowerCase()) {
+      if (String(sheet.getRange(row, tokenCol).getDisplayValue()).trim() !== suppliedTokenHash) {
+        cache.put(throttleKey, String(failures + 1), 900);
+        throw new Error("Invalid portal token.");
+      }
+      cache.remove(throttleKey);
       return { sheet: sheet, row: row };
     }
   }
@@ -683,10 +699,11 @@ function paymentUpload(payload) {
     if (!payload.fileName || !payload.mimeType || !payload.dataBase64) throw new Error("A payment proof file is required.");
     if (!ALLOWED_PROOF_TYPES.includes(payload.mimeType)) throw new Error("Only PDF, JPG, and PNG files are allowed.");
     const data = Utilities.base64Decode(payload.dataBase64);
-    if (data.length > 10 * 1024 * 1024) throw new Error("Payment proof must be 10 MB or smaller.");
+    validatePaymentProofBytes(data, payload.mimeType);
+    const paidAmount = validatePaidAmount(payload.paidAmount);
 
     const proofFolder = getPaymentProofFolder();
-    const file = proofFolder.createFile(Utilities.newBlob(data, payload.mimeType, payload.regId + "-" + payload.fileName));
+    const file = proofFolder.createFile(Utilities.newBlob(data, payload.mimeType, payload.regId + "-payment-proof-" + Utilities.getUuid()));
     const url = file.getUrl();
 
     const proofNameCol = getHeaderColumn(auth.sheet, "paymentProofName");
@@ -699,8 +716,8 @@ function paymentUpload(payload) {
     auth.sheet.getRange(auth.row, proofUrlCol).setValue(url);
     auth.sheet.getRange(auth.row, statusDetailCol).setValue("Pending Verification");
     auth.sheet.getRange(auth.row, statusCol).setValue("Pending Verification");
-    if (payload.paidAmount !== undefined && payload.paidAmount !== null && payload.paidAmount !== "") {
-      auth.sheet.getRange(auth.row, paidCol).setValue(Number(payload.paidAmount));
+    if (paidAmount !== null) {
+      auth.sheet.getRange(auth.row, paidCol).setValue(paidAmount);
     }
     appendAudit(payload.regId, "member", "payment-upload", "paymentStatusDetail: Pending Verification", payload.fileName);
     sendPaymentUploadNotifications(auth.sheet, auth.row, payload.fileName, payload.paidAmount);
@@ -751,18 +768,19 @@ function paymentUploadFinalize(payload) {
       if (chunk == null) throw new Error("Upload is incomplete.");
       Array.prototype.push.apply(bytes, Utilities.base64Decode(chunk));
     }
-    if (bytes.length > 10 * 1024 * 1024) throw new Error("Payment proof must be 10 MB or smaller.");
+    validatePaymentProofBytes(bytes, payload.mimeType || meta.mimeType);
+    const paidAmount = validatePaidAmount(payload.paidAmount);
 
     const proofFolder = getPaymentProofFolder();
     const fileName = payload.fileName || meta.fileName || "payment-proof";
-    const file = proofFolder.createFile(Utilities.newBlob(bytes, payload.mimeType || meta.mimeType, payload.regId + "-" + fileName));
+    const file = proofFolder.createFile(Utilities.newBlob(bytes, payload.mimeType || meta.mimeType, payload.regId + "-payment-proof-" + Utilities.getUuid()));
 
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofName")).setValue(fileName);
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofUrl")).setValue(file.getUrl());
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatusDetail")).setValue("Pending Verification");
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatus")).setValue("Pending Verification");
-    if (payload.paidAmount !== undefined && payload.paidAmount !== null && payload.paidAmount !== "") {
-      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paidAmount")).setValue(Number(payload.paidAmount));
+    if (paidAmount !== null) {
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paidAmount")).setValue(paidAmount);
     }
     appendAudit(payload.regId, "member", "payment-upload", "paymentStatusDetail: Pending Verification", fileName);
     sendPaymentUploadNotifications(auth.sheet, auth.row, fileName, payload.paidAmount);
@@ -781,12 +799,21 @@ function adminAuthorized(payload) {
   if (!token) throw new Error("Admin portal is not configured.");
   const configuredEmail = PropertiesService.getScriptProperties().getProperty("ADMIN_EMAIL") || NOTIFY_ADMIN_EMAIL;
   const suppliedEmail = payload.adminEmail || "";
-  const suppliedPassword = payload.adminPassword || payload.adminToken || "";
+  const suppliedPassword = payload.adminPassword || "";
+  const cache = CacheService.getScriptCache();
+  const throttleKey = "adminfail:" + hashValue(suppliedEmail.trim().toLowerCase());
+  const failures = Number(cache.get(throttleKey) || "0");
+  if (failures >= 5) throw new Error("Too many failed login attempts. Try again later.");
   if (!suppliedEmail || !suppliedPassword) throw new Error("Admin email and password are required.");
   if (suppliedEmail.trim().toLowerCase() !== String(configuredEmail).trim().toLowerCase()) {
+    cache.put(throttleKey, String(failures + 1), 900);
     throw new Error("Invalid admin email or password.");
   }
-  if (suppliedPassword !== token) throw new Error("Invalid admin email or password.");
+  if (suppliedPassword !== token) {
+    cache.put(throttleKey, String(failures + 1), 900);
+    throw new Error("Invalid admin email or password.");
+  }
+  cache.remove(throttleKey);
 }
 
 function setupAdminLogin() {
@@ -794,17 +821,10 @@ function setupAdminLogin() {
   properties.setProperty("ADMIN_EMAIL", NOTIFY_ADMIN_EMAIL);
   let password = properties.getProperty("ADMIN_PORTAL_TOKEN");
   if (!password) {
-    password = Utilities.getUuid().replace(/-/g, "").slice(0, 16);
-    properties.setProperty("ADMIN_PORTAL_TOKEN", password);
+    throw new Error("Set ADMIN_PORTAL_TOKEN manually in Apps Script Project Settings.");
   }
-  MailApp.sendEmail(
-    NOTIFY_ADMIN_EMAIL,
-    "IDA2027 Admin Login Credentials",
-    "Admin email: " + NOTIFY_ADMIN_EMAIL + "\nAdmin password: " + password +
-      "\n\nUse these credentials on the IDA2027 admin page.",
-    { noReply: true }
-  );
-  console.log("Admin login configured for " + NOTIFY_ADMIN_EMAIL);
+  if (password.length < 20) throw new Error("ADMIN_PORTAL_TOKEN must contain at least 20 characters.");
+  console.log("Admin login configured for " + NOTIFY_ADMIN_EMAIL + ". The password was not emailed.");
 }
 
 function adminList(payload) {
@@ -840,10 +860,11 @@ function adminUpdate(payload) {
     }
     if (!row) throw new Error("Registration not found.");
     const previousStatus = sheet.getRange(row, getHeaderColumn(sheet, "paymentStatusDetail")).getDisplayValue().trim();
+    const paidAmount = validatePaidAmount(payload.paidAmount);
     sheet.getRange(row, getHeaderColumn(sheet, "paymentStatusDetail")).setValue(payload.paymentStatusDetail);
     sheet.getRange(row, getHeaderColumn(sheet, "paymentStatus")).setValue(payload.paymentStatusDetail);
-    if (payload.paidAmount !== undefined && payload.paidAmount !== null) {
-      sheet.getRange(row, getHeaderColumn(sheet, "paidAmount")).setValue(Number(payload.paidAmount));
+    if (paidAmount !== null) {
+      sheet.getRange(row, getHeaderColumn(sheet, "paidAmount")).setValue(paidAmount);
     }
     appendAudit(payload.regId, "admin", "payment-status", "paymentStatusDetail: " + payload.paymentStatusDetail,
       "Paid amount: " + (payload.paidAmount == null ? "" : payload.paidAmount));
