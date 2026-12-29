@@ -12,13 +12,15 @@ const HEADERS = [
   "shirtSelections","souvTotal","mealPref","allergies","payChoice","payNow","payLater",
   "zelleRef","amountDueNow","amountPayableLater","paymentStatus","portalTokenHash",
   "paymentProofUrl","paymentProofName","paidAmount","paymentStatusDetail","auditLog","registrationStatus",
-  "totalDue","outstandingAmount","paymentHistory"
+  "totalDue","outstandingAmount","paymentHistory",
+  "foodFri","foodSat","foodSun","daycareCount","daycareDetails"
 ];
 
 const AUDIT_HEADERS = ["timestamp","regId","actor","action","changes","details"];
 const EDITABLE_MEMBER_FIELDS = [
   "memberName","email","phone","category","adults","children","days","cap","gele","shirt",
-  "shirtSize","shirtSizes","shirtSelections","mealPref","allergies","payChoice","zelleRef"
+  "shirtSize","shirtSizes","shirtSelections","mealPref","allergies","payChoice","zelleRef",
+  "foodFri","foodSat","foodSun","daycareCount","daycareDetails"
 ];
 const PAYMENT_STATUSES = ["Pending","Pending Verification","Partially Paid","Fully Paid","Rejected"];
 const ALLOWED_PROOF_TYPES = ["application/pdf","image/jpeg","image/png"];
@@ -237,6 +239,8 @@ function doPost(e) {
       const quantity = Number(payload[key]);
       if (!Number.isFinite(quantity) || quantity < 0 || quantity > 50) throw new Error("Invalid souvenir quantity.");
     });
+    cleanOptionFields(payload);
+    if (Number(payload.daycareCount || 0) > children) throw new Error("Day care number is higher than the number of children.");
     payload.regFee = SERVER_CATEGORY_FEES[payload.category];
     payload.souvTotal = Number(payload.cap) * SERVER_PRICES.cap +
       Number(payload.gele) * SERVER_PRICES.gele + Number(payload.shirt) * SERVER_PRICES.shirt;
@@ -478,6 +482,10 @@ function sendConfirmedRegistrationEmail(sheet, row) {
     "Itinerary: " + (registration.days || "Not specified"),
     "Meal preference: " + (registration.mealPref || "Not specified"),
     "Allergies: " + (registration.allergies || "None"),
+    "Friday food: " + (registration.foodFri || "No selection"),
+    "Saturday food: " + (registration.foodSat || "No selection"),
+    "Sunday food: " + (registration.foodSun || "No selection"),
+    "Saturday day care: " + (Number(registration.daycareCount) ? registration.daycareCount + " (" + (registration.daycareDetails || "no details") + ")" : "Not needed"),
     "Souvenirs: " + souvenirs.join("; "),
     "Amount paid: $" + amountPaid
   ].join("\n");
@@ -489,6 +497,10 @@ function sendConfirmedRegistrationEmail(sheet, row) {
     ["Travel itinerary", registration.days || "Not specified"],
     ["Meal preference", registration.mealPref || "Not specified"],
     ["Allergies", registration.allergies || "None"],
+    ["Friday food", registration.foodFri || "No selection"],
+    ["Saturday food", registration.foodSat || "No selection"],
+    ["Sunday food", registration.foodSun || "No selection"],
+    ["Saturday day care", Number(registration.daycareCount) ? registration.daycareCount + " (" + (registration.daycareDetails || "no details") + ")" : "Not needed"],
     ["Convention caps", registration.cap || "0"],
     ["Ladies' convention gele", registration.gele || "0"],
     ["Convention shirts", registration.shirt || "0"],
@@ -530,7 +542,22 @@ function getOrCreateSheet() {
   return sheet;
 }
 
+// Keeps typed text from being read by Sheets as a formula.
+function cleanOptionFields(payload) {
+  ["foodFri","foodSat","foodSun","daycareDetails"].forEach(key => {
+    if (payload[key] !== undefined) payload[key] = String(payload[key]).replace(/^[=+\-@\s]+/, "").slice(0, 500);
+  });
+  if (payload.daycareCount !== undefined) {
+    const count = Number(payload.daycareCount);
+    if (!Number.isInteger(count) || count < 0 || count > 20) throw new Error("Invalid day care number.");
+  }
+}
+
 function ensureHeaders(sheet, headers) {
+  // New columns are added at the end, so existing rows stay lined up.
+  if (sheet.getMaxColumns() < headers.length) {
+    sheet.insertColumnsAfter(sheet.getMaxColumns(), headers.length - sheet.getMaxColumns());
+  }
   const current = sheet.getLastColumn() ? sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0] : [];
   headers.forEach((header) => {
     if (!current.includes(header)) sheet.getRange(1, sheet.getLastColumn() + 1).setValue(header);
@@ -714,6 +741,7 @@ function memberUpdate(payload) {
       throw new Error("Invalid souvenir payment choice.");
     }
 
+    cleanOptionFields(payload);
     let derived = null;
     if (payload.category || ["cap","gele","shirt","payChoice"].some(field => Object.prototype.hasOwnProperty.call(payload, field))) {
       const category = payload.category || auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "category")).getDisplayValue();

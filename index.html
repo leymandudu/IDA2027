@@ -733,6 +733,17 @@
             </div>
           </div>
 
+          <div id="daycareBlock" style="display:none;">
+            <div class="field">
+              <label for="daycareCount">Children needing day care assistance on Saturday, July 17</label>
+              <input type="number" id="daycareCount" min="0" max="20" value="0" />
+            </div>
+            <div class="field">
+              <label for="daycareDetails">Name and age of each child needing day care</label>
+              <textarea id="daycareDetails" maxlength="500" placeholder="Example: Tola, 4; Femi, 7"></textarea>
+            </div>
+          </div>
+
           <div class="field">
             <label class="day-pill"><input type="checkbox" id="privacyConsent" /> I consent to storage and use of this registration information for convention administration.</label>
           </div>
@@ -802,6 +813,43 @@
         <section class="panel" data-panel="2">
           <h2 class="panel-title">Catering & Dietary Preferences</h2>
           <p class="panel-sub">Food is included with your household registration fee.</p>
+
+          <p class="panel-sub">Select all the dishes you would like on each day you are attending.</p>
+
+          <div class="field" id="foodFriGroup">
+            <label>Friday, July 16 (Arrival)</label>
+            <div class="days-group">
+              <label class="day-pill"><input type="checkbox" id="foodFri0" class="food-Fri" value="Porridge" /> Porridge</label>
+              <label class="day-pill"><input type="checkbox" id="foodFri1" class="food-Fri" value="Fried yam" /> Fried yam</label>
+              <label class="day-pill"><input type="checkbox" id="foodFri2" class="food-Fri" value="Plantain and fish" /> Plantain and fish</label>
+              <label class="day-pill"><input type="checkbox" id="foodFri3" class="food-Fri" value="Turkey" /> Turkey</label>
+              <label class="day-pill"><input type="checkbox" id="foodFri4" class="food-Fri" value="Beef" /> Beef</label>
+            </div>
+          </div>
+
+          <div class="field" id="foodSatGroup">
+            <label>Saturday, July 17 (Party)</label>
+            <div class="days-group">
+              <label class="day-pill"><input type="checkbox" id="foodSat0" class="food-Sat" value="Jollof rice" /> Jollof rice</label>
+              <label class="day-pill"><input type="checkbox" id="foodSat1" class="food-Sat" value="Fried rice" /> Fried rice</label>
+              <label class="day-pill"><input type="checkbox" id="foodSat2" class="food-Sat" value="Ofada rice and sauce" /> Ofada rice and sauce</label>
+              <label class="day-pill"><input type="checkbox" id="foodSat3" class="food-Sat" value="Amala" /> Amala</label>
+              <label class="day-pill"><input type="checkbox" id="foodSat4" class="food-Sat" value="Iyan and efo" /> Iyan and efo</label>
+              <label class="day-pill"><input type="checkbox" id="foodSat5" class="food-Sat" value="Moi moi" /> Moi moi</label>
+              <label class="day-pill"><input type="checkbox" id="foodSat6" class="food-Sat" value="Chicken" /> Chicken</label>
+              <label class="day-pill"><input type="checkbox" id="foodSat7" class="food-Sat" value="Beef" /> Beef</label>
+              <label class="day-pill"><input type="checkbox" id="foodSat8" class="food-Sat" value="Fish" /> Fish</label>
+            </div>
+          </div>
+
+          <div class="field" id="foodSunGroup">
+            <label>Sunday, July 18 (Departure)</label>
+            <div class="days-group">
+              <label class="day-pill"><input type="checkbox" id="foodSun0" class="food-Sun" value="Pap" /> Pap</label>
+              <label class="day-pill"><input type="checkbox" id="foodSun1" class="food-Sun" value="Moi moi" /> Moi moi</label>
+              <label class="day-pill"><input type="checkbox" id="foodSun2" class="food-Sun" value="Leftover jollof rice, fried rice, and proteins" /> Leftover jollof rice, fried rice, and proteins</label>
+            </div>
+          </div>
 
           <div class="field">
             <label for="mealPref">Primary Household Meal Preference</label>
@@ -910,6 +958,8 @@
             <div class="summary-row"><span>Convention Days</span><strong id="confDays">—</strong></div>
             <div class="summary-row"><span>Meal Preference</span><strong id="confMeal">—</strong></div>
             <div class="summary-row"><span>Allergies</span><strong id="confAllergies">—</strong></div>
+            <div class="summary-row"><span>Food Choices</span><strong id="confFood">—</strong></div>
+            <div class="summary-row"><span>Saturday Day Care</span><strong id="confDaycare">—</strong></div>
             <div class="summary-row"><span>Souvenirs</span><strong id="confSouvenirs">—</strong></div>
           </div>
 
@@ -1037,7 +1087,7 @@
     const LOCAL_STORAGE_KEY = "iw2027_local_registrations";
     const DRAFT_STORAGE_KEY = "iw2027_registration_draft";
     const PENDING_REQUEST_KEY = "iw2027_pending_request";
-    const DRAFTABLE_IDS = ["memberName","email","phone","category","adults","children","dayFri","daySat","daySun","qtyCap","qtyGele","mealPref","allergies","souvenirPayChoice","zelleRef","privacyConsent"];
+    const DRAFTABLE_IDS = ["memberName","email","phone","category","adults","children","dayFri","daySat","daySun","qtyCap","qtyGele","mealPref","allergies","souvenirPayChoice","zelleRef","privacyConsent","daycareCount","daycareDetails","foodFri0","foodFri1","foodFri2","foodFri3","foodFri4","foodSat0","foodSat1","foodSat2","foodSat3","foodSat4","foodSat5","foodSat6","foodSat7","foodSat8","foodSun0","foodSun1","foodSun2"];
 
     function appNotify(message, type = "success") {
       const zone = document.getElementById("appToastZone");
@@ -1084,6 +1134,26 @@
       return Array.from(totals, ([size, quantity]) => ({ size, quantity }));
     }
 
+    function selectedFood(day) {
+      if (!document.getElementById("day" + day).checked) return "";
+      return Array.from(document.querySelectorAll(".food-" + day + ":checked")).map(el => el.value).join("; ");
+    }
+
+    function daycareApplies() {
+      return Number(document.getElementById("children").value) > 0 && document.getElementById("daySat").checked;
+    }
+
+    function syncHouseholdOptions() {
+      ["Fri", "Sat", "Sun"].forEach(day => {
+        document.getElementById("food" + day + "Group").style.display =
+          document.getElementById("day" + day).checked ? "" : "none";
+      });
+      document.getElementById("daycareBlock").style.display = daycareApplies() ? "" : "none";
+    }
+
+    document.getElementById("regForm").addEventListener("change", syncHouseholdOptions);
+    document.getElementById("regForm").addEventListener("input", syncHouseholdOptions);
+
     function getValues() {
       const catEl = document.getElementById("category");
       const regFee = Number(catEl.value) || 300;
@@ -1124,6 +1194,11 @@
         souvTotal,
         mealPref: document.getElementById("mealPref").value,
         allergies: document.getElementById("allergies").value.trim(),
+        foodFri: selectedFood("Fri"),
+        foodSat: selectedFood("Sat"),
+        foodSun: selectedFood("Sun"),
+        daycareCount: daycareApplies() ? Math.max(0, parseInt(document.getElementById("daycareCount").value, 10) || 0) : 0,
+        daycareDetails: daycareApplies() ? document.getElementById("daycareDetails").value.trim() : "",
         payChoice,
         payNow,
         payLater,
@@ -1132,6 +1207,7 @@
     }
 
     function updateTotals() {
+      syncHouseholdOptions();
       const v = getValues();
 
       // Souvenir row subtotals
@@ -1179,6 +1255,7 @@
       if (!phoneEl.value.trim()) { phoneEl.classList.add("invalid"); errors.push("Phone Number"); }
       if (!Number.isFinite(Number(adultsEl.value)) || Number(adultsEl.value) < 1 || Number(adultsEl.value) > 20) errors.push("Adults between 1 and 20");
       if (!Number.isFinite(Number(childrenEl.value)) || Number(childrenEl.value) < 0 || Number(childrenEl.value) > 20) errors.push("Children between 0 and 20");
+      if (daycareApplies() && Number(document.getElementById("daycareCount").value) > Number(childrenEl.value)) errors.push("a day care number no higher than the number of children");
       if (!attendingDays) errors.push("at least one Convention Day");
       if (!privacyConsent.checked) errors.push("consent to registration data storage");
 
@@ -1388,6 +1465,8 @@
         "Convention Days: " + document.getElementById("confDays").textContent,
         "Meal Preference: " + document.getElementById("confMeal").textContent,
         "Allergies: " + document.getElementById("confAllergies").textContent,
+        "Food Choices: " + document.getElementById("confFood").textContent,
+        "Saturday Day Care: " + document.getElementById("confDaycare").textContent,
         "Souvenirs: " + document.getElementById("confSouvenirs").textContent
       ].join("\n");
     }
@@ -1490,6 +1569,12 @@
       document.getElementById("daySun").checked = String(registration.days || "").includes("Sun");
       document.getElementById("mealPref").value = registration.mealPref || "Regular";
       document.getElementById("allergies").value = registration.allergies || "";
+      ["Fri", "Sat", "Sun"].forEach(day => {
+        const chosen = String(registration["food" + day] || "").split("; ");
+        document.querySelectorAll(".food-" + day).forEach(el => { el.checked = chosen.includes(el.value); });
+      });
+      document.getElementById("daycareCount").value = registration.daycareCount || 0;
+      document.getElementById("daycareDetails").value = registration.daycareDetails || "";
       document.getElementById("qtyCap").value = registration.cap || 0;
       document.getElementById("qtyGele").value = registration.gele || 0;
       document.getElementById("souvenirPayChoice").value = registration.payChoice || "later";
@@ -1769,6 +1854,11 @@
         document.getElementById("confDays").textContent = v.days || "—";
         document.getElementById("confMeal").textContent = v.mealPref || "Not specified";
         document.getElementById("confAllergies").textContent = v.allergies || "None";
+        document.getElementById("confFood").textContent =
+          [["Fri", v.foodFri], ["Sat", v.foodSat], ["Sun", v.foodSun]]
+            .filter(item => item[1]).map(item => item[0] + ": " + item[1]).join(" | ") || "No selection";
+        document.getElementById("confDaycare").textContent = v.daycareCount
+          ? v.daycareCount + " child(ren)" + (v.daycareDetails ? ": " + v.daycareDetails : "") : "Not needed";
         document.getElementById("confSouvenirs").textContent =
           "Caps: " + (v.cap || 0) +
           "; Gele: " + (v.gele || 0) +
