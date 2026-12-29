@@ -838,6 +838,10 @@
           <h2 class="panel-title" id="confTitle">Registration Submitted!</h2>
           <p class="panel-sub" style="margin-bottom: 4px;">Your official registration ID is:</p>
           <div class="conf-badge" id="confRegId">IDA2027-0001</div>
+          <div class="alert info" id="confPortalTokenBox" style="display:none;">
+            <strong>Secure portal token:</strong> <code id="confPortalToken"></code><br>
+            Save this token. It is required for member updates and payment uploads.
+          </div>
 
           <div class="summary-card" style="text-align: left; max-width: 520px; margin: 0 auto 18px;">
             <div class="summary-row"><span>Applicant</span><strong id="confName">—</strong></div>
@@ -883,6 +887,10 @@
             <label for="portalEmail">Email</label>
             <input type="email" id="portalEmail" autocomplete="email" />
           </div>
+          <div class="field" style="grid-column:1/-1;">
+            <label for="portalToken">Secure portal token</label>
+            <input type="password" id="portalToken" autocomplete="off" placeholder="Paste the token sent after registration" />
+          </div>
         </div>
         <div class="portal-actions">
           <button type="button" class="btn btn-primary" id="portalLookupBtn">View submission</button>
@@ -922,6 +930,7 @@
         <div class="portal-grid">
           <div class="field"><label for="deleteRegId">Registration ID</label><input type="text" id="deleteRegId" placeholder="IDA2027-0001" /></div>
           <div class="field"><label for="deleteEmail">Email</label><input type="email" id="deleteEmail" /></div>
+          <div class="field" style="grid-column:1/-1;"><label for="deletePortalToken">Secure portal token</label><input type="password" id="deletePortalToken" autocomplete="off" /></div>
         </div>
         <label class="day-pill"><input type="checkbox" id="deleteConfirm" /> I confirm that I no longer wish to attend and want this registration marked cancelled.</label>
         <div class="portal-actions" style="margin-top:14px;"><button type="button" class="btn btn-danger" id="deleteSubmit">Cancel Registration</button> <button type="button" class="btn btn-primary" id="reinstateSubmit">Reinstate Registration</button></div>
@@ -934,6 +943,7 @@
         <div class="portal-grid">
           <div class="field"><label for="proofLookupRegId">Registration ID</label><input type="text" id="proofLookupRegId" placeholder="IDA2027-0001" /></div>
           <div class="field"><label for="proofLookupEmail">Email</label><input type="email" id="proofLookupEmail" /></div>
+          <div class="field" style="grid-column:1/-1;"><label for="proofLookupToken">Secure portal token</label><input type="password" id="proofLookupToken" autocomplete="off" /></div>
         </div>
         <div class="field">
           <label for="standaloneProofFile">Payment confirmation (PDF, JPG, or PNG, up to 10 MB)</label>
@@ -1281,40 +1291,35 @@
     document.getElementById("exportLocalBtn").addEventListener("click", exportLocalRegistrations);
     document.getElementById("exportPendingLocalBtn").addEventListener("click", exportLocalRegistrations);
 
-    function submitViaJsonp(payload) {
-      return new Promise((resolve, reject) => {
-        const callbackName = `idaCallback_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-        const script = document.createElement("script");
-        const timeout = window.setTimeout(() => {
-          cleanup();
-          reject(new Error("The storage service timed out."));
-        }, 20000);
-
-        function cleanup() {
-          window.clearTimeout(timeout);
-          delete window[callbackName];
-          script.remove();
-        }
-
-        window[callbackName] = data => {
-          cleanup();
-          resolve(data);
-        };
-        script.onerror = () => {
-          cleanup();
-          reject(new Error("The storage service could not be loaded."));
-        };
-
-        const separator = API_URL.includes("?") ? "&" : "?";
-        script.src = `${API_URL}${separator}callback=${encodeURIComponent(callbackName)}&payload=${encodeURIComponent(JSON.stringify(payload))}`;
-        document.body.appendChild(script);
-      });
+    async function submitViaPost(payload) {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 20000);
+      try {
+        const response = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(payload),
+          signal: controller.signal
+        });
+        const text = await response.text();
+        let data;
+        try { data = JSON.parse(text); }
+        catch { throw new Error("The storage service returned an invalid response."); }
+        if (!response.ok) throw new Error(data.message || "The storage service rejected the request.");
+        return data;
+      } catch (err) {
+        if (err.name === "AbortError") throw new Error("The storage service timed out.");
+        throw err;
+      } finally {
+        window.clearTimeout(timeout);
+      }
     }
 
     function portalCredentials() {
       return {
         regId: document.getElementById("portalRegId").value.trim(),
-        email: document.getElementById("portalEmail").value.trim()
+        email: document.getElementById("portalEmail").value.trim(),
+        portalToken: document.getElementById("portalToken").value.trim()
       };
     }
 
@@ -1324,7 +1329,7 @@
       const error = document.getElementById("portalLookupError");
       error.style.display = "none";
       try {
-        const data = await submitViaJsonp({ action: "memberLookup", ...portalCredentials() });
+        const data = await submitViaPost({ action: "memberLookup", ...portalCredentials() });
         if (data.status !== "success") throw new Error(data.message || "Unable to find submission.");
         const registration = data.registration;
         memberEditingRegistration = registration;
@@ -1387,7 +1392,7 @@
       const result = document.getElementById("portalUpdateResult");
       result.style.display = "none";
       try {
-        const data = await submitViaJsonp({
+        const data = await submitViaPost({
           action: "memberUpdate",
           ...portalCredentials(),
           memberName: document.getElementById("portalName").value.trim(),
@@ -1485,7 +1490,8 @@
       const file = document.getElementById("standaloneProofFile").files[0];
       await uploadPaymentProofFile(file, {
         regId: document.getElementById("proofLookupRegId").value.trim(),
-        email: document.getElementById("proofLookupEmail").value.trim()
+        email: document.getElementById("proofLookupEmail").value.trim(),
+        portalToken: document.getElementById("proofLookupToken").value.trim()
       }, document.getElementById("standalonePaidAmount").value, document.getElementById("standaloneProofResult"), document.getElementById("standaloneProofUpload"));
     }
 
@@ -1499,7 +1505,7 @@
         const v = getValues();
         submitBtn.disabled = true;
         try {
-          const data = await submitViaJsonp({
+          const data = await submitViaPost({
             action: "memberUpdate",
             ...portalCredentials(),
             ...v,
@@ -1562,17 +1568,19 @@
         let isDemo = false;
         let emailStatus = "";
         let proofUploadStatus = "";
+        let portalToken = "";
 
         if (!API_URL || !API_URL.startsWith("https://")) {
           regId = `IDA2027-LOCAL-${String(Math.floor(1000 + Math.random() * 9000))}`;
           isDemo = true;
           saveLocalSubmission(payload, regId);
         } else {
-          const data = await submitViaJsonp(payload);
+          const data = await submitViaPost(payload);
           if (data.status !== "success") {
             throw new Error(data.message || "Unable to complete registration.");
           }
           regId = data.regId;
+          portalToken = data.portalToken || "";
           emailStatus = data.emailStatus || "";
         }
         if (!isDemo && document.getElementById("souvenirPayChoice").value === "now") {
@@ -1580,13 +1588,15 @@
           if (registrationProof) {
             const proofResult = document.createElement("div");
             proofResult.style.display = "none";
-            await uploadPaymentProofFile(registrationProof, { regId: regId, email: v.email }, v.payNow, proofResult);
+            await uploadPaymentProofFile(registrationProof, { regId: regId, email: v.email, portalToken: portalToken }, v.payNow, proofResult);
             proofUploadStatus = proofResult.textContent;
           }
         }
         localStorage.removeItem(DRAFT_STORAGE_KEY);
 
         document.getElementById("confRegId").textContent = regId;
+        document.getElementById("confPortalToken").textContent = portalToken;
+        document.getElementById("confPortalTokenBox").style.display = portalToken ? "block" : "none";
         document.getElementById("confName").textContent = v.memberName;
         document.getElementById("confEmail").textContent = v.email;
         document.getElementById("confDueNow").textContent = `$${v.payNow}`;
@@ -1672,10 +1682,11 @@
         return;
       }
       try {
-        const data = await submitViaJsonp({
+        const data = await submitViaPost({
           action: "memberDelete",
           regId: document.getElementById("deleteRegId").value.trim(),
-          email: document.getElementById("deleteEmail").value.trim()
+          email: document.getElementById("deleteEmail").value.trim(),
+          portalToken: document.getElementById("deletePortalToken").value.trim()
         });
         if (data.status !== "success") throw new Error(data.message || "Cancellation failed.");
         result.textContent = "Cancellation recorded for " + data.regId + ". The record is retained for reconciliation and marked Cancelled.";
@@ -1696,7 +1707,7 @@
       button.disabled = true;
       show("Reinstating...");
       try {
-        const data = await submitViaJsonp({ action: "memberUpdate", regId, authEmail: email, registrationStatus: "Active" });
+        const data = await submitViaPost({ action: "memberUpdate", regId, authEmail: email, portalToken: document.getElementById("deletePortalToken").value.trim(), registrationStatus: "Active" });
         if (data.status !== "success") throw new Error(data.message || "Reinstatement failed.");
         document.getElementById("deleteConfirm").checked = false;
         show("Registration " + regId + " is active.");
