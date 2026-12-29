@@ -11,13 +11,15 @@
     button{background:#14532d;color:#fff;font-weight:700;cursor:pointer}.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
     table{width:100%;border-collapse:collapse;font-size:.82rem}th,td{border:1px solid #e2e8f0;padding:7px;text-align:left;vertical-align:top}
     th{background:#f8fafc}.table-wrap{overflow:auto}.error{color:#b91c1c}.status{max-width:180px}
+    .toolbar input[type="email"],.toolbar input[type="password"]{width:220px}
   </style>
 </head>
 <body>
 <div class="app"><h1>IDA2027 Reconciliation Admin</h1>
   <div class="card">
     <div class="toolbar">
-      <input type="password" id="adminToken" placeholder="Admin portal key">
+      <input type="email" id="adminEmail" placeholder="Admin email" autocomplete="username">
+      <input type="password" id="adminPassword" placeholder="Admin password" autocomplete="current-password">
       <input type="text" id="search" placeholder="Search registrations">
       <button id="load">Load registrations</button>
     </div>
@@ -28,6 +30,9 @@
 <script>
   const API_URL = "https://script.google.com/macros/s/AKfycbxihGI4DLxZs8AuV1VD-kMGXbbLR0OQwcBtZaGncF29UETkVWqZ2gux2dow_tbp_MQhkA/exec";
   let registrations = [];
+
+  const savedAdminEmail=localStorage.getItem("ida2027_admin_email");
+  if(savedAdminEmail)document.getElementById("adminEmail").value=savedAdminEmail;
 
   function call(payload) {
     return new Promise((resolve,reject)=>{
@@ -61,7 +66,11 @@
   document.getElementById("load").addEventListener("click",async()=>{
     const error=document.getElementById("error");error.textContent="";
     try {
-      const data=await call({action:"adminList",adminToken:document.getElementById("adminToken").value});
+      const adminEmail=document.getElementById("adminEmail").value.trim();
+      const adminPassword=document.getElementById("adminPassword").value;
+      if(!adminEmail||!adminPassword)throw new Error("Enter your admin email and password.");
+      localStorage.setItem("ida2027_admin_email",adminEmail);
+      const data=await call({action:"adminList",adminEmail,adminPassword});
       if(data.status!=="success")throw new Error(data.message||"Unable to load");
       registrations=data.registrations||[];render();
     } catch(err){error.textContent=err.message;}
@@ -71,11 +80,14 @@
     if(!event.target.classList.contains("save"))return;
     const tr=event.target.closest("tr");
     try {
-      const data=await call({action:"adminUpdate",adminToken:document.getElementById("adminToken").value,
+      const data=await call({action:"adminUpdate",
+        adminEmail:document.getElementById("adminEmail").value.trim(),
+        adminPassword:document.getElementById("adminPassword").value,
         regId:event.target.dataset.id,paymentStatusDetail:tr.querySelector("select").value,
         paidAmount:tr.querySelector(".paid").value});
       if(data.status!=="success")throw new Error(data.message||"Update failed");
-      event.target.textContent="Saved";setTimeout(()=>event.target.textContent="Save",1200);
+      event.target.textContent=data.confirmationEmailStatus==="sent"?"Saved + Email sent":"Saved";
+      setTimeout(()=>event.target.textContent="Save",1800);
     } catch(err){document.getElementById("error").textContent=err.message;}
   });
 </script>
