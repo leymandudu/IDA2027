@@ -83,6 +83,18 @@ function routePayload(payload) {
   if (payload.action === "paymentUploadFinalize") return paymentUploadFinalize(payload);
   if (payload.action === "adminList") return adminList(payload);
   if (payload.action === "adminUpdate") return adminUpdate(payload);
+  if (payload.action === "adminBulkUpdate") return adminBulkUpdate(payload);
+  if (payload.action === "adminSendReminders") return adminSendReminders(payload);
+  if (payload.action === "adminSetupTriggers") {
+    try {
+      adminAuthorized(payload);
+      setupGoLiveTriggers();
+      return { status: "success" };
+    } catch (error) {
+      return { status: "error", message: error.message };
+    }
+  }
+  if (payload.action === "health") return { status: "success", service: "IDA2027 Registration Backend", timestamp: new Date().toISOString(), sheetReady: !!SHEET_ID };
   return { status: "error", message: "Unknown action." };
 }
 
@@ -177,6 +189,10 @@ function doPost(e) {
         throw new Error("Missing required field: " + key);
       }
     });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(payload.email).trim())) throw new Error("Invalid email address.");
+    if (String(payload.memberName).trim().length > 120) throw new Error("Member name is too long.");
+    if (String(payload.phone).trim().length > 40) throw new Error("Phone number is too long.");
+    if (!payload.requestId || String(payload.requestId).length > 100) throw new Error("Invalid request ID.");
     if (!SERVER_CATEGORY_FEES[payload.category]) throw new Error("Invalid membership category.");
     const adults = Number(payload.adults);
     const children = Number(payload.children);
@@ -239,8 +255,15 @@ function doPost(e) {
         ScriptApp.getService().getUrl() + "?page=paymentUpload&regId=" + encodeURIComponent(regId) +
           "&email=" + encodeURIComponent(payload.email)
       ].join("\n");
-      if (payload.email) MailApp.sendEmail(payload.email, subject, bodyText);
-      if (NOTIFY_ADMIN_EMAIL) MailApp.sendEmail(NOTIFY_ADMIN_EMAIL, subject, bodyText);
+      const bodyHtml = buildEmailTemplate("Registration Received",
+        "<p>Hello <strong>" + escapeHtml(payload.memberName) + "</strong>,</p>" +
+        "<p>Your IWOLAND 2027 registration has been received.</p>" +
+        "<table style=\"width:100%;border-collapse:collapse\"><tr><td style=\"padding:10px;border-bottom:1px solid #e2e8f0\">Registration ID</td><td style=\"padding:10px;border-bottom:1px solid #e2e8f0\"><strong>" + escapeHtml(regId) + "</strong></td></tr>" +
+        "<tr><td style=\"padding:10px;border-bottom:1px solid #e2e8f0\">Amount Due Now</td><td style=\"padding:10px;border-bottom:1px solid #e2e8f0\"><strong>$" + escapeHtml(payload.payNow) + "</strong></td></tr>" +
+        "<tr><td style=\"padding:10px\">Status</td><td style=\"padding:10px\"><strong>" + escapeHtml(paymentStatus) + "</strong></td></tr></table>" +
+        "<p><strong>Secure portal token:</strong> " + escapeHtml(portalToken) + "</p>");
+      if (payload.email) MailApp.sendEmail(payload.email, subject, bodyText, { htmlBody: bodyHtml, noReply: true });
+      if (NOTIFY_ADMIN_EMAIL) MailApp.sendEmail(NOTIFY_ADMIN_EMAIL, "NEW " + subject, bodyText, { htmlBody: bodyHtml, noReply: true });
       emailStatus = "sent";
     } catch (emailError) {
       emailStatus = "failed: " + emailError.message;
@@ -298,6 +321,17 @@ function escapeHtml(value) {
     ">": "&gt;",
     '"': "&quot;"
   })[char]);
+}
+
+function buildEmailTemplate(title, bodyHtml) {
+  return [
+    '<div style="margin:0;padding:32px 16px;background:#eef2ff;font-family:Arial,sans-serif;color:#0f172a">',
+    '<div style="max-width:680px;margin:auto;background:#fff;border-radius:20px;overflow:hidden;box-shadow:0 16px 40px rgba(15,23,42,.12)">',
+    '<div style="padding:28px;background:linear-gradient(135deg,#14532d,#1d4ed8);color:#fff">',
+    '<h1 style="margin:0;font-size:26px">' + escapeHtml(title) + '</h1></div>',
+    '<div style="padding:28px;line-height:1.6;color:#334155">' + bodyHtml +
+    '<p style=\"margin-top:24px;color:#64748b;font-size:13px\">IDA2027 Registration Team<br>info.iwoland@gmail.com</p></div></div></div>'
+  ].join("");
 }
 
 function sendPaymentUploadNotifications(sheet, row, fileName, paidAmount) {
@@ -557,6 +591,15 @@ function memberDelete(payload) {
     movePaymentProof(auth, CANCELLED_PROOF_FOLDER_ID);
     appendAudit(payload.regId, "member", "delete", "registrationStatus: Cancelled",
       "Member requested cancellation");
+    const registration = rowObject(auth.sheet, auth.row);
+    if (registration.email) {
+      MailApp.sendEmail(registration.email, "IDA2027 Registration Cancelled - " + payload.regId,
+        "Your registration " + payload.regId + " has been cancelled.", {
+          htmlBody: buildEmailTemplate("Registration Cancelled",
+            "We have cancelled registration " + escapeHtml(payload.regId) +
+            ". You can reinstate it later using your secure portal token.")
+        });
+    }
     return { status: "success", regId: payload.regId };
   } catch (error) {
     return { status: "error", message: error.message };
@@ -634,6 +677,15 @@ function memberUpdate(payload) {
           movePaymentProof(auth, CANCELLED_PROOF_FOLDER_ID);
         } else if (payload.registrationStatus === "Active") {
           movePaymentProof(auth, PAYMENT_PROOF_FOLDER_ID);
+          const registration = rowObject(auth.sheet, auth.row);
+          if (registration.email) {
+            MailApp.sendEmail(registration.email, "IDA2027 Registration Reinstated - " + payload.regId,
+              "Your registration " + payload.regId + " has been reinstated.", {
+                htmlBody: buildEmailTemplate("Registration Reinstated",
+                  "We have reinstated registration " + escapeHtml(payload.regId) +
+                  ". Your previous registration details and portal token remain active.")
+              });
+          }
         }
       }
     }
@@ -827,11 +879,26 @@ function setupAdminLogin() {
   console.log("Admin login configured for " + NOTIFY_ADMIN_EMAIL + ". The password was not emailed.");
 }
 
+function getAuditRows() {
+  const spreadsheet = SHEET_ID ? SpreadsheetApp.openById(SHEET_ID) : SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ensureAuditSheet(spreadsheet);
+  if (sheet.getLastRow() < 2) return [];
+  const values = sheet.getRange(2, 1, sheet.getLastRow() - 1, AUDIT_HEADERS.length).getDisplayValues();
+  return values.slice(-100).reverse().map(row => ({
+    timestamp: row[0],
+    regId: row[1],
+    actor: row[2],
+    action: row[3],
+    changes: row[4],
+    details: row[5]
+  }));
+}
+
 function adminList(payload) {
   try {
     adminAuthorized(payload);
     const sheet = getOrCreateSheet();
-    if (sheet.getLastRow() < 2) return { status: "success", registrations: [] };
+    if (sheet.getLastRow() < 2) return { status: "success", registrations: [], auditRows: getAuditRows() };
     const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0];
     const values = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getDisplayValues();
     const registrations = values.map(row => {
@@ -840,7 +907,7 @@ function adminList(payload) {
       delete item.portalTokenHash;
       return item;
     });
-    return { status: "success", registrations: registrations };
+    return { status: "success", registrations: registrations, auditRows: getAuditRows() };
   } catch (error) {
     return { status: "error", message: error.message };
   }
@@ -877,6 +944,115 @@ function adminUpdate(payload) {
         confirmationEmailStatus = "failed: " + emailError.message;
         console.error(confirmationEmailStatus);
       }
+    }
+
+    function adminBulkUpdate(payload) {
+      const lock = LockService.getScriptLock();
+      lock.waitLock(10000);
+      try {
+        adminAuthorized(payload);
+        if (!PAYMENT_STATUSES.includes(payload.paymentStatusDetail)) throw new Error("Invalid payment status.");
+        if (!Array.isArray(payload.regIds) || payload.regIds.length < 1 || payload.regIds.length > 100) {
+          throw new Error("Select between 1 and 100 registrations.");
+        }
+        const sheet = getOrCreateSheet();
+        const regCol = getHeaderColumn(sheet, "regId");
+        let updated = 0;
+        payload.regIds.forEach(regId => {
+          for (let row = 2; row <= sheet.getLastRow(); row++) {
+            if (String(sheet.getRange(row, regCol).getDisplayValue()).trim() !== String(regId).trim()) continue;
+            const statusCol = getHeaderColumn(sheet, "paymentStatusDetail");
+            const previousStatus = sheet.getRange(row, statusCol).getDisplayValue().trim();
+            sheet.getRange(row, statusCol).setValue(payload.paymentStatusDetail);
+            sheet.getRange(row, getHeaderColumn(sheet, "paymentStatus")).setValue(payload.paymentStatusDetail);
+            appendAudit(regId, "admin", "payment-status-bulk", "paymentStatusDetail: " + payload.paymentStatusDetail,
+              "Bulk status update");
+            if (payload.paymentStatusDetail === "Fully Paid" && previousStatus !== "Fully Paid") {
+              try {
+                sendConfirmedRegistrationEmail(sheet, row);
+                appendAudit(regId, "system", "confirmation-email", "", "sent");
+              } catch (emailError) {
+                appendAudit(regId, "system", "confirmation-email", "", "failed: " + emailError.message);
+              }
+            }
+            updated++;
+            break;
+          }
+        });
+        return { status: "success", updated: updated };
+      } catch (error) {
+        return { status: "error", message: error.message };
+      } finally {
+        lock.releaseLock();
+      }
+    }
+
+    function adminSendReminders(payload) {
+      try {
+        adminAuthorized(payload);
+        return { status: "success", sent: sendPaymentStageReminders(20) };
+      } catch (error) {
+        return { status: "error", message: error.message };
+      }
+    }
+
+    function sendPaymentStageReminders(limit) {
+      const sheet = getOrCreateSheet();
+      if (sheet.getLastRow() < 2) return 0;
+      const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0];
+      const values = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getDisplayValues();
+      const cache = CacheService.getScriptCache();
+      let sent = 0;
+      for (const row of values) {
+        if (sent >= (limit || 20)) break;
+        const registration = {};
+        headers.forEach((header, index) => registration[header] = row[index]);
+        if (!registration.email || registration.registrationStatus === "Cancelled") continue;
+        const status = registration.paymentStatusDetail || registration.paymentStatus || "Pending";
+        const reminderKey = "reminder:" + hashValue(registration.regId + "|" + status);
+        if (cache.get(reminderKey)) continue;
+        let title = "";
+        let body = "";
+        if (status === "Pending") {
+          title = "Payment Reminder";
+          body = "A friendly reminder that payment for registration " + escapeHtml(registration.regId) +
+            " is still pending. Please upload your payment confirmation when complete.";
+        } else if (status === "Rejected") {
+          title = "Payment Confirmation Needs Attention";
+          body = "The previous payment confirmation for " + escapeHtml(registration.regId) +
+            " could not be accepted. Please review the details and upload a new proof.";
+        } else if (status === "Pending Verification") {
+          title = "Payment Proof Under Review";
+          body = "Your payment confirmation for " + escapeHtml(registration.regId) +
+            " is under review. We will email you once verification is complete.";
+        } else {
+          continue;
+        }
+        MailApp.sendEmail(registration.email, "IDA2027 " + title + " - " + registration.regId,
+          body, { htmlBody: buildEmailTemplate(title, body), noReply: true });
+        cache.put(reminderKey, "sent", 86400);
+        appendAudit(registration.regId, "system", "stage-reminder", "status: " + status, title);
+        sent++;
+      }
+      return sent;
+    }
+
+    function setupGoLiveTriggers() {
+      const triggers = ScriptApp.getProjectTriggers();
+      const alreadyScheduled = triggers.some(trigger =>
+        trigger.getHandlerFunction() === "sendScheduledPaymentReminders");
+      if (!alreadyScheduled) {
+        ScriptApp.newTrigger("sendScheduledPaymentReminders")
+          .timeBased()
+          .everyDays(1)
+          .atHour(9)
+          .create();
+      }
+      console.log("Daily payment reminder trigger is configured.");
+    }
+
+    function sendScheduledPaymentReminders() {
+      sendPaymentStageReminders(50);
     }
     if (confirmationEmailStatus) appendAudit(payload.regId, "system", "confirmation-email", "", confirmationEmailStatus);
     return { status: "success", confirmationEmailStatus: confirmationEmailStatus };

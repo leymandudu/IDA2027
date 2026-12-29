@@ -516,6 +516,31 @@
       margin: 10px 0 18px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
+    .timeline-step {
+      min-height: 64px;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      background: #f8fafc;
+      color: #64748b;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      font-size: 0.72rem;
+    }
+    .timeline-step strong {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #e2e8f0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 4px;
+    }
+    .timeline-step.active { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+    .timeline-step.active strong { background: #14532d; color: #fff; }
     .conf-check {
       width: 56px;
       height: 56px;
@@ -838,6 +863,17 @@
           <h2 class="panel-title" id="confTitle">Registration Submitted!</h2>
           <p class="panel-sub" style="margin-bottom: 4px;">Your official registration ID is:</p>
           <div class="conf-badge" id="confRegId">IDA2027-0001</div>
+          <div class="confirmation-actions" style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:10px 0 16px;">
+            <button type="button" class="btn btn-secondary" id="copyRegIdBtn">Copy Registration Details</button>
+            <button type="button" class="btn btn-secondary" id="downloadConfirmationBtn">Download Confirmation</button>
+          </div>
+          <div class="status-timeline" id="confTimeline" aria-label="Registration status timeline"
+               style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;max-width:520px;margin:0 auto 18px;">
+            <div class="timeline-step active"><strong>1</strong><span>Submitted</span></div>
+            <div class="timeline-step" id="timelineProof"><strong>2</strong><span>Proof Review</span></div>
+            <div class="timeline-step" id="timelinePaid"><strong>3</strong><span>Payment Verified</span></div>
+            <div class="timeline-step" id="timelineConfirmed"><strong>4</strong><span>Confirmed</span></div>
+          </div>
           <div class="alert info" id="confPortalTokenBox" style="display:none;">
             <strong>Secure portal token:</strong> <code id="confPortalToken"></code><br>
             Save this token. It is required for member updates and payment uploads.
@@ -1204,7 +1240,7 @@
     document.getElementById("newRegBtn").addEventListener("click", () => {
       document.getElementById("regForm").reset();
       resetShirtRows();
-      localStorage.removeItem(DRAFT_STORAGE_KEY);
+      sessionStorage.removeItem(DRAFT_STORAGE_KEY);
       memberEditingRegistration = null;
       document.getElementById("registrationStatusField").hidden = true;
       submitBtn.textContent = "Submit Registration";
@@ -1223,12 +1259,12 @@
         size: row.querySelector(".shirt-size").value,
         quantity: row.querySelector(".shirt-qty").value
       }));
-      localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
+      sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
     }
 
     function restoreDraft() {
       try {
-        const draft = JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) || "null");
+        const draft = JSON.parse(sessionStorage.getItem(DRAFT_STORAGE_KEY) || "null");
         if (!draft) return;
         DRAFTABLE_IDS.forEach(id => {
           const element = document.getElementById(id);
@@ -1241,7 +1277,7 @@
           draft.shirts.forEach(shirt => addShirtRow(shirt.size, Number(shirt.quantity) || 0));
         }
       } catch {
-        localStorage.removeItem(DRAFT_STORAGE_KEY);
+        sessionStorage.removeItem(DRAFT_STORAGE_KEY);
       }
     }
 
@@ -1287,6 +1323,37 @@
       link.click();
       URL.revokeObjectURL(url);
     }
+
+    function confirmationText() {
+      return [
+        "IWOLAND 2027 Registration",
+        "Registration ID: " + document.getElementById("confRegId").textContent,
+        "Applicant: " + document.getElementById("confName").textContent,
+        "Email: " + document.getElementById("confEmail").textContent,
+        "Amount Due Now: " + document.getElementById("confDueNow").textContent,
+        "Payment Status: " + document.getElementById("confStatus").textContent
+      ].join("\n");
+    }
+
+    document.getElementById("copyRegIdBtn").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(confirmationText());
+        document.getElementById("copyRegIdBtn").textContent = "Copied";
+        setTimeout(() => document.getElementById("copyRegIdBtn").textContent = "Copy Registration Details", 1500);
+      } catch {
+        window.prompt("Copy the registration details:", confirmationText());
+      }
+    });
+
+    document.getElementById("downloadConfirmationBtn").addEventListener("click", () => {
+      const blob = new Blob([confirmationText()], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = document.getElementById("confRegId").textContent + "-confirmation.txt";
+      link.click();
+      URL.revokeObjectURL(url);
+    });
 
     document.getElementById("exportLocalBtn").addEventListener("click", exportLocalRegistrations);
     document.getElementById("exportPendingLocalBtn").addEventListener("click", exportLocalRegistrations);
@@ -1592,7 +1659,7 @@
             proofUploadStatus = proofResult.textContent;
           }
         }
-        localStorage.removeItem(DRAFT_STORAGE_KEY);
+        sessionStorage.removeItem(DRAFT_STORAGE_KEY);
 
         document.getElementById("confRegId").textContent = regId;
         document.getElementById("confPortalToken").textContent = portalToken;
@@ -1605,6 +1672,17 @@
         document.getElementById("confStatus").textContent = isDemo
           ? "Local only — not sent to Google Sheets"
           : (v.zelleRef ? "Payment Submitted (Pending Verification)" : "Pending Payment");
+        const timelineProof = document.getElementById("timelineProof");
+        const timelinePaid = document.getElementById("timelinePaid");
+        const timelineConfirmed = document.getElementById("timelineConfirmed");
+        [timelineProof,timelinePaid,timelineConfirmed].forEach(step => {
+          step.style.background = "#f8fafc";
+          step.style.color = "#64748b";
+        });
+        if (v.zelleRef) {
+          timelineProof.style.background = "#dcfce7";
+          timelineProof.style.color = "#166534";
+        }
         document.getElementById("confTitle").textContent = isDemo ? "Registration Saved Locally" : "Registration Submitted!";
         document.getElementById("exportLocalBtn").style.display = isDemo ? "inline-flex" : "none";
 
