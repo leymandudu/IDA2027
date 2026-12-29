@@ -823,7 +823,7 @@
           </div>
 
           <div class="field" id="registrationProofField" hidden>
-            <label for="registrationProof">Payment confirmation (PDF, JPG, or PNG, up to 1 MB)</label>
+            <label for="registrationProof">Payment confirmation (PDF, JPG, or PNG, up to 10 MB)</label>
             <input type="file" id="registrationProof" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" />
             <div class="hint">Upload evidence before submitting if you are paying now.</div>
           </div>
@@ -903,7 +903,7 @@
           <div id="portalUpdateResult" class="alert info" style="display:none;"></div>
           <hr />
           <h3>Payment confirmation</h3>
-          <p class="panel-sub">Upload a PDF, JPG, or PNG file up to 1 MB directly in this app.</p>
+          <p class="panel-sub">Upload a PDF, JPG, or PNG file up to 10 MB directly in this app.</p>
           <div class="field">
             <label for="proofFile">Payment confirmation</label>
             <input type="file" id="proofFile" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" />
@@ -936,7 +936,7 @@
           <div class="field"><label for="proofLookupEmail">Email</label><input type="email" id="proofLookupEmail" /></div>
         </div>
         <div class="field">
-          <label for="standaloneProofFile">Payment confirmation (PDF, JPG, or PNG, up to 1 MB)</label>
+          <label for="standaloneProofFile">Payment confirmation (PDF, JPG, or PNG, up to 10 MB)</label>
           <input type="file" id="standaloneProofFile" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" />
         </div>
         <div class="field">
@@ -1061,6 +1061,7 @@
       document.getElementById("payLater").textContent = `$${v.payLater}`;
       document.getElementById("payLaterRow").style.display = v.payLater > 0 ? "flex" : "none";
       document.getElementById("payChoiceField").style.display = v.souvTotal > 0 ? "block" : "none";
+      document.getElementById("registrationProofField").hidden = v.payChoice !== "now";
       document.getElementById("livePill").textContent = `Due Now: $${v.payNow}`;
     }
 
@@ -1195,7 +1196,7 @@
       resetShirtRows();
       localStorage.removeItem(DRAFT_STORAGE_KEY);
       memberEditingRegistration = null;
-    document.getElementById("registrationStatusField").hidden = true;
+      document.getElementById("registrationStatusField").hidden = true;
       submitBtn.textContent = "Submit Registration";
       updateTotals();
       showStep(0);
@@ -1404,15 +1405,24 @@
       }
     });
 
-    async function uploadPaymentProofFile(file, credentials, paidAmount, result) {
+    function bytesToBase64(bytes) {
+      let binary = "";
+      const blockSize = 0x8000;
+      for (let i = 0; i < bytes.length; i += blockSize) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + blockSize));
+      }
+      return btoa(binary);
+    }
+
+    async function uploadPaymentProofFile(file, credentials, paidAmount, result, button) {
       result.style.display = "none";
       if (!file) {
         result.textContent = "Select a PDF, JPG, or PNG file.";
         result.style.display = "block";
         return;
       }
-      if (file.size > 1024 * 1024) {
-        result.textContent = "File must be 1 MB or smaller.";
+      if (file.size > 10 * 1024 * 1024) {
+        result.textContent = "File must be 10 MB or smaller.";
         result.style.display = "block";
         return;
       }
@@ -1422,57 +1432,97 @@
         result.style.display = "block";
         return;
       }
-      const uploadId = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`).replace(/-/g, "").slice(0, 24);
-      const buffer = await file.arrayBuffer();
-      const bytes = new Uint8Array(buffer);
-      // Keeping JSONP request URLs below 32 KB avoids browser/script-host load failures
-      // for payment evidence on constrained or privacy-filtered networks.
-      const chunkSize = 16 * 1024;
-      const totalChunks = Math.ceil(bytes.length / chunkSize);
-      const base64Chunk = bytesArray => {
-        let binary = "";
-        const blockSize = 0x8000;
-        for (let i = 0; i < bytesArray.length; i += blockSize) {
-          binary += String.fromCharCode(...bytesArray.subarray(i, i + blockSize));
-        }
-        return btoa(binary);
-      };
+
+      const originalButtonText = button ? button.textContent : "";
+      if (button) {
+        button.disabled = true;
+        button.textContent = "Uploading...";
+      }
+      result.textContent = "Uploading payment confirmation...";
+      result.style.display = "block";
+
       try {
-        for (let index = 0; index < totalChunks; index++) {
-          const chunk = bytes.subarray(index * chunkSize, Math.min((index + 1) * chunkSize, bytes.length));
-          const data = await submitViaJsonp({
+        // 1. Try direct POST first (fastest for larger files)
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const fullBase64 = bytesToBase64(bytes);
+
+        try {
+          const response = await fetch(API_URL, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+              action: "paymentUpload",
+              ...credentials,
+              fileName: file.name,
+              mimeType: file.type,
+              paidAmount: paidAmount,
+              dataBase64: fullBase64
+            })
+          });
+          const text = await response.text();
+          const data = JSON.parse(text);
+          if (data.status !== "success") throw new Error(data.message || "Upload failed.");
+          result.textContent = "Payment confirmation uploaded. Status: Pending Verification.";
+          result.style.display = "block";
+          return;
+        } catch (postErr) {
+          // If POST fails due to CORS/network, fall back to JSONP chunked upload (up to ~1 MB)
+          if (bytes.length > 64 * 16 * 1024) {
+            throw new Error("Direct upload was blocked by the browser. Please use the email upload link for files over 1 MB, or try a smaller image/PDF.");
+          }
+        }
+
+        // 2. Fallback: Chunked JSONP upload (uses paymentUploadChunk & paymentUploadFinalize)
+        const CHUNK_BYTES = 16 * 1024;
+        const totalChunks = Math.ceil(bytes.length / CHUNK_BYTES);
+        const uploadId = `upl_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+
+        for (let i = 0; i < totalChunks; i++) {
+          const slice = bytes.subarray(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES);
+          const chunkRes = await submitViaJsonp({
             action: "paymentUploadChunk",
             ...credentials,
             uploadId,
-            index,
+            index: i,
             totalChunks,
             fileName: file.name,
             mimeType: file.type,
-            chunkBase64: base64Chunk(chunk)
+            chunkBase64: bytesToBase64(slice)
           });
-          if (data.status !== "success") throw new Error(data.message || "Upload chunk failed.");
+          if (chunkRes.status !== "success") {
+            throw new Error(chunkRes.message || `Failed uploading part ${i + 1}.`);
+          }
         }
-        const data = await submitViaJsonp({
+
+        const finalRes = await submitViaJsonp({
           action: "paymentUploadFinalize",
           ...credentials,
           uploadId,
           totalChunks,
           fileName: file.name,
           mimeType: file.type,
-          paidAmount: paidAmount
+          paidAmount
         });
-        if (data.status !== "success") throw new Error(data.message || "Upload failed.");
+        if (finalRes.status !== "success") {
+          throw new Error(finalRes.message || "Could not finalize upload.");
+        }
+
         result.textContent = "Payment confirmation uploaded. Status: Pending Verification.";
         result.style.display = "block";
       } catch (err) {
-        result.textContent = err.message;
+        result.textContent = `Upload failed: ${err.message}`;
         result.style.display = "block";
+      } finally {
+        if (button) {
+          button.disabled = false;
+          button.textContent = originalButtonText;
+        }
       }
     }
 
     async function uploadPaymentProof() {
       const file = document.getElementById("proofFile").files[0];
-      await uploadPaymentProofFile(file, portalCredentials(), document.getElementById("paidAmount").value, document.getElementById("proofResult"));
+      await uploadPaymentProofFile(file, portalCredentials(), document.getElementById("paidAmount").value, document.getElementById("proofResult"), document.getElementById("proofUploadBtn"));
     }
 
     async function uploadStandaloneProof() {
@@ -1480,7 +1530,7 @@
       await uploadPaymentProofFile(file, {
         regId: document.getElementById("proofLookupRegId").value.trim(),
         email: document.getElementById("proofLookupEmail").value.trim()
-      }, document.getElementById("standalonePaidAmount").value, document.getElementById("standaloneProofResult"));
+      }, document.getElementById("standalonePaidAmount").value, document.getElementById("standaloneProofResult"), document.getElementById("standaloneProofUpload"));
     }
 
     document.getElementById("proofUploadBtn").addEventListener("click", uploadPaymentProof);
@@ -1595,8 +1645,8 @@
         const note = document.getElementById("confModeNote");
         if (isDemo) {
           note.innerHTML = `<strong>Not sent to the association:</strong> this submission is saved only in this browser. Configure and paste the deployed Google Apps Script Web App URL into <code>API_URL</code> before accepting registrations for shared reconciliation.`;
-        } else if (proofUploadStatus && !proofUploadStatus.includes("uploaded.")) {
-          note.innerHTML = `Registration saved successfully, but payment evidence could not be uploaded: <strong>${proofUploadStatus}</strong>. Use “Upload Payment Confirmation” from the landing page later.`;
+        } else if (proofUploadStatus && !proofUploadStatus.includes("Payment confirmation uploaded.")) {
+          note.innerHTML = `Registration saved successfully, but payment evidence could not be uploaded: <strong>${proofUploadStatus}</strong>. Your Registration ID is <strong>${regId}</strong>. Use “Upload Payment Confirmation” from the landing page later without registering again.`;
         } else if (emailStatus && emailStatus !== "sent") {
           note.innerHTML = `Registration saved successfully, but automated email notification <strong>did not complete</strong>. Keep the registration ID for follow-up.`;
         } else {
