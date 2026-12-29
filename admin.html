@@ -79,6 +79,19 @@
     }
   }
   function escapeHtml(v){return String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]))}
+  function formatAuditText(value){
+    if(value==null||String(value).trim()===""||String(value).trim()==="-")return "-";
+    const text=String(value).trim();
+    try{
+      const parsed=JSON.parse(text);
+      if(Array.isArray(parsed))return parsed.map(item=>{
+        if(item&&typeof item==="object")return Object.entries(item).map(([key,val])=>key+": "+val).join(", ");
+        return String(item);
+      }).join("; ");
+      if(parsed&&typeof parsed==="object")return Object.entries(parsed).map(([key,val])=>key+": "+val).join(", ");
+    }catch{}
+    return text.replace(/^[[{]|[}\]]$/g,"").replace(/"/g,"").replace(/,/g,", ");
+  }
   function notify(message,type="success"){
     const toast=document.createElement("div");
     toast.className="toast "+type;
@@ -107,7 +120,7 @@
       const action=escapeHtml(r.action||"");
       return '<tr><td>'+escapeHtml(r.timestamp)+'</td><td><strong>'+escapeHtml(r.regId)+'</strong></td>'+
         '<td><span class="actor">'+actor+'</span></td><td><span class="action">'+action+'</span></td>'+
-        '<td>'+escapeHtml(r.changes||"-")+'</td><td>'+escapeHtml(r.details||"-")+'</td></tr>';
+        '<td>'+escapeHtml(formatAuditText(r.changes))+'</td><td>'+escapeHtml(r.details||"-")+'</td></tr>';
     }).join("");
   }
   function render(){
