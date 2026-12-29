@@ -616,7 +616,6 @@
       .timeline-step { min-height: 48px !important; }
       .conf-check { width: 42px; height: 42px; margin-bottom: 4px; }
       .conf-badge { margin: 4px 0 8px; }
-      .qr-confirmation { display: block !important; }
       @page { size: letter portrait; margin: 0.35in; }
       .hero { border-radius: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     }
@@ -884,11 +883,6 @@
           <div class="confirmation-actions" style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:10px 0 16px;">
             <button type="button" class="btn btn-secondary" id="copyRegIdBtn">Copy Registration Details</button>
             <button type="button" class="btn btn-secondary" id="downloadConfirmationBtn">Download Confirmation</button>
-          </div>
-          <div class="qr-confirmation" id="confQr" style="display:none;text-align:center;margin:8px 0;">
-            <img id="confQrImage" alt="Registration QR code" width="140" height="140"
-                 style="display:inline-block;border:1px solid #e2e8f0;border-radius:10px;padding:6px;background:#fff;">
-            <div style="font-size:.75rem;color:#64748b;">Scan to return to this registration portal</div>
           </div>
           <div class="status-timeline" id="confTimeline" aria-label="Registration status timeline"
                style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;max-width:520px;margin:0 auto 18px;">
@@ -1699,11 +1693,6 @@
         document.getElementById("confRegId").textContent = regId;
         document.getElementById("confPortalToken").textContent = portalToken;
         document.getElementById("confPortalTokenBox").style.display = portalToken ? "block" : "none";
-        const qrText = "IDA2027 Registration " + regId;
-        document.getElementById("confQrImage").src =
-          "https://api.qrserver.com/v1/create-qr-code/?size=180x180&margin=8&data=" +
-          encodeURIComponent(qrText);
-        document.getElementById("confQr").style.display = "block";
         appNotify(isDemo ? "Registration saved locally." : "Registration submitted successfully.", "success");
         document.getElementById("confName").textContent = v.memberName;
         document.getElementById("confEmail").textContent = v.email;
