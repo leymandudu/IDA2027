@@ -278,6 +278,7 @@ function paymentHtmlUploadPost(e) {
       auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paidAmount")).setValue(Number(payload.paidAmount));
     }
     appendAudit(payload.regId, "member", "payment-upload", "paymentStatusDetail: Pending Verification", file.getName());
+    sendPaymentUploadNotifications(auth.sheet, auth.row, file.getName(), payload.paidAmount);
     return HtmlService.createHtmlOutput("<h2>Payment confirmation uploaded.</h2><p>Status: Pending Verification.</p>");
   } catch (error) {
     return HtmlService.createHtmlOutput("<h2>Upload failed</h2><p>" + escapeHtml(error.message) + "</p>");
@@ -293,6 +294,114 @@ function escapeHtml(value) {
     ">": "&gt;",
     '"': "&quot;"
   })[char]);
+}
+
+function sendPaymentUploadNotifications(sheet, row, fileName, paidAmount) {
+  const registration = rowObject(sheet, row);
+  const subject = "IDA2027 Payment Confirmation - " + registration.regId;
+  const proofLink = registration.paymentProofUrl || "";
+  const plainText = [
+    "Payment confirmation received.",
+    "Registration ID: " + registration.regId,
+    "Registrant: " + registration.memberName,
+    "Email: " + registration.email,
+    "Amount reported: $" + (paidAmount || registration.paidAmount || 0),
+    "File: " + fileName,
+    proofLink ? "Proof: " + proofLink : ""
+  ].filter(Boolean).join("\n");
+
+  const html = [
+    "<div style=\"margin:0;padding:32px;background:#f1f5f9;font-family:Arial,sans-serif;color:#0f172a\">",
+    "<div style=\"max-width:620px;margin:auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0\">",
+    "<div style=\"padding:24px;background:linear-gradient(135deg,#14532d,#1d4ed8);color:#fff\">",
+    "<h1 style=\"margin:0;font-size:24px\">Payment Confirmation Received</h1>",
+    "<p style=\"margin:8px 0 0;opacity:.9\">Your IDA2027 submission is now pending verification.</p></div>",
+    "<div style=\"padding:24px\"><p>Hello <strong>" + escapeHtml(registration.memberName) + "</strong>,</p>",
+    "<p>We received your payment confirmation. Our team will review it and update your registration status.</p>",
+    "<table style=\"width:100%;border-collapse:collapse\"><tbody>",
+    "<tr><td style=\"padding:10px;border-bottom:1px solid #e2e8f0;color:#64748b\">Registration ID</td><td style=\"padding:10px;border-bottom:1px solid #e2e8f0\"><strong>" + escapeHtml(registration.regId) + "</strong></td></tr>",
+    "<tr><td style=\"padding:10px;border-bottom:1px solid #e2e8f0;color:#64748b\">Amount reported</td><td style=\"padding:10px;border-bottom:1px solid #e2e8f0\"><strong>$" + escapeHtml(paidAmount || registration.paidAmount || 0) + "</strong></td></tr>",
+    "<tr><td style=\"padding:10px;color:#64748b\">Status</td><td style=\"padding:10px\"><strong>Pending Verification</strong></td></tr>",
+    "</tbody></table>",
+    proofLink ? "<p style=\"margin-top:20px\"><a href=\"" + escapeHtml(proofLink) + "\" style=\"display:inline-block;padding:12px 18px;border-radius:8px;background:#14532d;color:#fff;text-decoration:none;font-weight:bold\">View Payment Confirmation</a></p>" : "",
+    "<p style=\"margin-top:24px;color:#64748b;font-size:13px\">IDA2027 Registration Team</p></div></div></div>"
+  ].join("");
+
+  const mailOptions = { htmlBody: html, noReply: true };
+  try {
+    if (registration.email) MailApp.sendEmail(registration.email, subject, plainText, mailOptions);
+  } catch (emailError) {
+    console.error("Registrant upload email failed: " + emailError.message);
+  }
+  try {
+    if (NOTIFY_ADMIN_EMAIL && NOTIFY_ADMIN_EMAIL.toLowerCase() !== String(registration.email || "").toLowerCase()) {
+      MailApp.sendEmail(NOTIFY_ADMIN_EMAIL, "NEW " + subject, plainText, mailOptions);
+    }
+  } catch (emailError) {
+    console.error("Admin upload email failed: " + emailError.message);
+  }
+}
+
+function sendConfirmedRegistrationEmail(sheet, row) {
+  const registration = rowObject(sheet, row);
+  const shirtSelections = registration.shirtSelections || registration.shirtSize || "None";
+  const souvenirs = [
+    "Convention caps: " + (registration.cap || "0"),
+    "Ladies' convention gele: " + (registration.gele || "0"),
+    "Convention shirts: " + (registration.shirt || "0"),
+    shirtSelections !== "None" ? "Shirt selections: " + shirtSelections : "Shirt selections: None"
+  ];
+  const amountPaid = registration.paidAmount || 0;
+  const subject = "Registration Confirmed - " + registration.regId;
+  const plainText = [
+    "Your IDA2027 registration is confirmed.",
+    "Registration ID: " + registration.regId,
+    "Name: " + registration.memberName,
+    "Email: " + registration.email,
+    "Phone: " + registration.phone,
+    "Category: " + registration.category,
+    "Household: " + registration.adults + " adults, " + registration.children + " children",
+    "Itinerary: " + (registration.days || "Not specified"),
+    "Meal preference: " + (registration.mealPref || "Not specified"),
+    "Allergies: " + (registration.allergies || "None"),
+    "Souvenirs: " + souvenirs.join("; "),
+    "Amount paid: $" + amountPaid
+  ].join("\n");
+
+  const itinerary = [
+    ["Registration", registration.regId],
+    ["Category", registration.category],
+    ["Household", (registration.adults || "0") + " adult(s), " + (registration.children || "0") + " child(ren)"],
+    ["Travel itinerary", registration.days || "Not specified"],
+    ["Meal preference", registration.mealPref || "Not specified"],
+    ["Allergies", registration.allergies || "None"],
+    ["Convention caps", registration.cap || "0"],
+    ["Ladies' convention gele", registration.gele || "0"],
+    ["Convention shirts", registration.shirt || "0"],
+    ["Shirt selections", shirtSelections],
+    ["Amount paid", "$" + amountPaid]
+  ].map(item =>
+    "<tr><td style=\"padding:11px 12px;border-bottom:1px solid #e2e8f0;color:#64748b;width:38%\">" + escapeHtml(item[0]) +
+    "</td><td style=\"padding:11px 12px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#0f172a\">" + escapeHtml(item[1]) + "</td></tr>"
+  ).join("");
+
+  const html = [
+    "<div style=\"margin:0;padding:32px 16px;background:#eef2ff;font-family:Arial,sans-serif;color:#0f172a\">",
+    "<div style=\"max-width:680px;margin:auto;background:#fff;border-radius:20px;overflow:hidden;box-shadow:0 16px 40px rgba(15,23,42,.12)\">",
+    "<div style=\"padding:34px 28px;background:linear-gradient(135deg,#14532d 0%,#166534 55%,#1d4ed8 100%);color:#fff;text-align:center\">",
+    "<div style=\"display:inline-block;padding:8px 14px;border-radius:999px;background:rgba(255,255,255,.16);font-size:12px;font-weight:bold;letter-spacing:1px\">REGISTRATION CONFIRMED</div>",
+    "<h1 style=\"margin:16px 0 8px;font-size:30px\">Welcome to IDA2027</h1>",
+    "<p style=\"margin:0;opacity:.92\">Your payment has been verified.</p></div>",
+    "<div style=\"padding:28px\"><p style=\"font-size:16px\">Dear <strong>" + escapeHtml(registration.memberName) + "</strong>,</p>",
+    "<p style=\"line-height:1.6;color:#475569\">We are delighted to confirm your registration. Please keep this itinerary and registration ID for your records.</p>",
+    "<table style=\"width:100%;border-collapse:collapse;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden\"><tbody>" + itinerary + "</tbody></table>",
+    "<div style=\"margin-top:24px;padding:18px;border-radius:12px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534\"><strong>Registration ID:</strong> " + escapeHtml(registration.regId) + "</div>",
+    "<p style=\"margin-top:24px;color:#64748b;font-size:13px\">IDA2027 Registration Team<br>info.iwoland@gmail.com</p></div></div></div>"
+  ].join("");
+
+  if (registration.email) {
+    MailApp.sendEmail(registration.email, subject, plainText, { htmlBody: html, noReply: true });
+  }
 }
 
 function getOrCreateSheet() {
@@ -552,6 +661,7 @@ function paymentUpload(payload) {
       auth.sheet.getRange(auth.row, paidCol).setValue(Number(payload.paidAmount));
     }
     appendAudit(payload.regId, "member", "payment-upload", "paymentStatusDetail: Pending Verification", payload.fileName);
+    sendPaymentUploadNotifications(auth.sheet, auth.row, payload.fileName, payload.paidAmount);
     return { status: "success", fileUrl: url };
   } catch (error) {
     return { status: "error", message: error.message };
@@ -613,6 +723,7 @@ function paymentUploadFinalize(payload) {
       auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paidAmount")).setValue(Number(payload.paidAmount));
     }
     appendAudit(payload.regId, "member", "payment-upload", "paymentStatusDetail: Pending Verification", fileName);
+    sendPaymentUploadNotifications(auth.sheet, auth.row, fileName, payload.paidAmount);
     for (let i = 0; i < totalChunks; i++) cache.remove("proof:" + uploadHash + ":" + i);
     cache.remove("proofmeta:" + uploadHash);
     return { status: "success", fileUrl: file.getUrl() };
@@ -626,7 +737,32 @@ function paymentUploadFinalize(payload) {
 function adminAuthorized(payload) {
   const token = PropertiesService.getScriptProperties().getProperty("ADMIN_PORTAL_TOKEN");
   if (!token) throw new Error("Admin portal is not configured.");
-  if (!payload.adminToken || payload.adminToken !== token) throw new Error("Invalid admin portal key.");
+  const configuredEmail = PropertiesService.getScriptProperties().getProperty("ADMIN_EMAIL") || NOTIFY_ADMIN_EMAIL;
+  const suppliedEmail = payload.adminEmail || "";
+  const suppliedPassword = payload.adminPassword || payload.adminToken || "";
+  if (!suppliedEmail || !suppliedPassword) throw new Error("Admin email and password are required.");
+  if (suppliedEmail.trim().toLowerCase() !== String(configuredEmail).trim().toLowerCase()) {
+    throw new Error("Invalid admin email or password.");
+  }
+  if (suppliedPassword !== token) throw new Error("Invalid admin email or password.");
+}
+
+function setupAdminLogin() {
+  const properties = PropertiesService.getScriptProperties();
+  properties.setProperty("ADMIN_EMAIL", NOTIFY_ADMIN_EMAIL);
+  let password = properties.getProperty("ADMIN_PORTAL_TOKEN");
+  if (!password) {
+    password = Utilities.getUuid().replace(/-/g, "").slice(0, 16);
+    properties.setProperty("ADMIN_PORTAL_TOKEN", password);
+  }
+  MailApp.sendEmail(
+    NOTIFY_ADMIN_EMAIL,
+    "IDA2027 Admin Login Credentials",
+    "Admin email: " + NOTIFY_ADMIN_EMAIL + "\nAdmin password: " + password +
+      "\n\nUse these credentials on the IDA2027 admin page.",
+    { noReply: true }
+  );
+  console.log("Admin login configured for " + NOTIFY_ADMIN_EMAIL);
 }
 
 function adminList(payload) {
@@ -661,6 +797,7 @@ function adminUpdate(payload) {
       if (String(sheet.getRange(i, regCol).getDisplayValue()).trim() === String(payload.regId).trim()) { row = i; break; }
     }
     if (!row) throw new Error("Registration not found.");
+    const previousStatus = sheet.getRange(row, getHeaderColumn(sheet, "paymentStatusDetail")).getDisplayValue().trim();
     sheet.getRange(row, getHeaderColumn(sheet, "paymentStatusDetail")).setValue(payload.paymentStatusDetail);
     sheet.getRange(row, getHeaderColumn(sheet, "paymentStatus")).setValue(payload.paymentStatusDetail);
     if (payload.paidAmount !== undefined && payload.paidAmount !== null) {
@@ -668,7 +805,18 @@ function adminUpdate(payload) {
     }
     appendAudit(payload.regId, "admin", "payment-status", "paymentStatusDetail: " + payload.paymentStatusDetail,
       "Paid amount: " + (payload.paidAmount == null ? "" : payload.paidAmount));
-    return { status: "success" };
+    let confirmationEmailStatus = "";
+    if (payload.paymentStatusDetail === "Fully Paid" && previousStatus !== "Fully Paid") {
+      try {
+        sendConfirmedRegistrationEmail(sheet, row);
+        confirmationEmailStatus = "sent";
+      } catch (emailError) {
+        confirmationEmailStatus = "failed: " + emailError.message;
+        console.error(confirmationEmailStatus);
+      }
+    }
+    if (confirmationEmailStatus) appendAudit(payload.regId, "system", "confirmation-email", "", confirmationEmailStatus);
+    return { status: "success", confirmationEmailStatus: confirmationEmailStatus };
   } catch (error) {
     return { status: "error", message: error.message };
   } finally {
