@@ -68,7 +68,7 @@
       <select id="statusFilter"><option value="">All statuses</option><option>Pending</option><option>Pending Verification</option><option>Partially Paid</option><option>Fully Paid</option><option>Rejected</option></select>
       <select id="categoryFilter"><option value="">All categories</option><option>Regular Member</option><option>Executive</option><option>Hosting Committee</option></select>
     </div>
-    <div class="bulkbar"><label><input type="checkbox" id="selectAll"> Select visible</label><select id="bulkStatus"><option>Pending Verification</option><option>Partially Paid</option><option>Fully Paid</option><option>Rejected</option></select><button id="bulkSave" class="secondary" disabled>Update selected</button></div>
+    <div class="bulkbar"><input type="text" id="rejectReason" maxlength="500" placeholder="Rejection reason (optional)"><label><input type="checkbox" id="selectAll"> Select visible</label><select id="bulkStatus"><option>Pending Verification</option><option>Partially Paid</option><option>Fully Paid</option><option>Rejected</option></select><button id="bulkSave" class="secondary" disabled>Update selected</button></div>
     <div class="table-wrap"><table id="table"><thead></thead><tbody></tbody></table></div>
     <div class="audit"><h3>Recent audit activity</h3><div class="audit-list"><table id="auditTable"><thead><tr><th>Time</th><th>Registration</th><th>Actor</th><th>Action</th><th>Changes</th><th>Details</th></tr></thead><tbody></tbody></table></div></div>
   </div>
@@ -196,6 +196,7 @@
       document.getElementById("bulkSave").disabled=!document.querySelectorAll(".rowSelect:checked").length;
     }
   });
+  const rejectReason=status=>status==="Rejected"?document.getElementById("rejectReason").value.trim():"";
   document.getElementById("table").onclick=async e=>{
     if(e.target.classList.contains("resend")){
       if(!await confirmAction("Resend the Fully Paid registration confirmation email?","Resend confirmation"))return;
@@ -209,7 +210,7 @@
     if(!e.target.classList.contains("save"))return;
     const tr=e.target.closest("tr"),status=tr.querySelector("select").value,paid=tr.querySelector(".paid").value;
     if(status==="Fully Paid"&&!await confirmAction("Mark this registration Fully Paid and send the confirmation itinerary?","Confirm payment"))return;
-    try{const data=await call({...credentials(),action:"adminUpdate",regId:e.target.dataset.id,paymentStatusDetail:status,paidAmount:paid});if(data.status!=="success")throw new Error(data.message||"Update failed");e.target.textContent=data.confirmationEmailStatus==="sent"?"Saved + Email sent":"Saved";setTimeout(()=>e.target.textContent="Save",1800);await document.getElementById("load").onclick()}catch(err){document.getElementById("error").textContent=err.message}
+    try{const data=await call({...credentials(),action:"adminUpdate",regId:e.target.dataset.id,paymentStatusDetail:status,paidAmount:paid,reason:rejectReason(status)});if(data.status!=="success")throw new Error(data.message||"Update failed");const mail=data.emailStatus||"";if(mail.indexOf("failed")===0)notify("Saved, but the email failed: "+mail,"error");else notify(mail==="sent"?"Saved and participant emailed.":"Saved. No email (status unchanged or registration cancelled).","success");document.getElementById("rejectReason").value="";setTimeout(()=>e.target.textContent="Save",1800);await document.getElementById("load").onclick()}catch(err){document.getElementById("error").textContent=err.message}
   };
   document.getElementById("bulkSave").onclick=async()=>{
     const ids=[...document.querySelectorAll(".rowSelect:checked")].map(x=>x.dataset.id);if(!ids.length)return;
@@ -226,9 +227,9 @@
         const missing=Object.values(paidAmounts).some(value=>String(value).trim()===""||Number(value)<=0);
         if(missing){notify("Enter a positive paid amount for every selected registration.","error");return;}
       }
-      const data=await call({...credentials(),action:"adminBulkUpdate",regIds:ids,paymentStatusDetail:status,paidAmounts});
+      const data=await call({...credentials(),action:"adminBulkUpdate",regIds:ids,paymentStatusDetail:status,paidAmounts,reason:rejectReason(status)});
       if(data.status!=="success")throw new Error(data.message||"Bulk update failed");
-      notify(data.updated+" registrations updated to "+status,"success");
+      notify(data.updated+" registrations updated to "+status+(data.emailsFailed?". "+data.emailsFailed+" email(s) failed; see audit.":""),data.emailsFailed?"error":"success");document.getElementById("rejectReason").value="";
       await document.getElementById("load").onclick();
     }catch(e){notify(e.message,"error");document.getElementById("error").textContent=e.message}
   };
@@ -244,7 +245,7 @@
   };
   document.getElementById("setupTriggers").onclick=async()=>{
     const success=document.getElementById("success"),error=document.getElementById("error");success.textContent="";error.textContent="";
-    if(!await confirmAction("Enable one daily automated payment-stage reminder?","Enable daily reminders"))return;
+    if(!await confirmAction("Check daily and remind each unpaid participant at most once a week?","Enable daily reminders"))return;
     try{const data=await call({...credentials(),action:"adminSetupTriggers"});if(data.status!=="success")throw new Error(data.message||"Setup failed");notify("Daily payment reminders enabled.","success");success.textContent="Daily payment reminders enabled."}catch(e){notify("Could not enable reminders: "+e.message,"error");error.textContent=e.message}
   };
   document.getElementById("logout").onclick=()=>{document.getElementById("adminPassword").value="";document.getElementById("logout").hidden=true;registrations=[];auditRows=[];render();renderAudit()};

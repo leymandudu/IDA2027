@@ -464,6 +464,7 @@ function sendPaymentUploadNotifications(sheet, row, fileName, paidAmount) {
   const amount = "$" + (paidAmount || registration.paidAmount || 0);
   const proofLink = registration.paymentProofUrl || "";
   try {
+    recordContact(registration.regId);
     if (registration.email) sendMessage(registration.email, "Payment confirmation received - " + registration.regId, {
       title: "We received your payment confirmation",
       name: registration.memberName,
@@ -1148,6 +1149,110 @@ function adminList(payload) {
   }
 }
 
+// Saves an admin's change, keeps the balance correct, and emails the participant if the status changed.
+function applyAdminStatus(sheet, row, regId, newStatus, paidAmount, reason, auditAction) {
+  const cell = header => sheet.getRange(row, getHeaderColumn(sheet, header));
+  const number = header => Number(cell(header).getDisplayValue()) || 0;
+  const previousStatus = cell("paymentStatusDetail").getDisplayValue().trim();
+  const storedPaid = number("paidAmount");
+  let paid = paidAmount === null ? storedPaid : paidAmount;
+
+  // Uploaded amounts are unverified until an admin decides on them.
+  let history = [];
+  try { history = JSON.parse(cell("paymentHistory").getDisplayValue() || "[]"); } catch (error) { history = []; }
+  if (!Array.isArray(history)) history = [];
+  const pending = history.filter(item => item && item.status === "Pending Verification");
+  const decision = newStatus === "Rejected" ? "Rejected"
+    : (newStatus === "Fully Paid" || newStatus === "Partially Paid") ? "Verified" : "";
+  // On rejection, remove the unverified amount unless the admin typed a different figure.
+  if (decision === "Rejected" && paid === storedPaid) {
+    const unverified = pending.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+    paid = Math.max(0, Math.round((storedPaid - unverified) * 100) / 100);
+  }
+  if (decision && pending.length) {
+    pending.forEach(item => item.status = decision);
+    cell("paymentHistory").setValue(JSON.stringify(history));
+  }
+
+  const totalDue = number("totalDue") || number("payNow") + number("payLater");
+  const outstanding = newStatus === "Fully Paid" ? 0 : Math.max(0, Math.round((totalDue - paid) * 100) / 100);
+
+  cell("paymentStatusDetail").setValue(newStatus);
+  cell("paymentStatus").setValue(newStatus);
+  cell("paidAmount").setValue(paid);
+  cell("outstandingAmount").setValue(outstanding);
+  cell("amountDueNow").setValue(outstanding);
+
+  const note = newStatus === "Rejected" ? String(reason || "").trim().slice(0, 500) : "";
+  appendAudit(regId, "admin", auditAction, "Payment status: " + previousStatus + " -> " + newStatus,
+    "Paid amount: $" + paid + "; balance: $" + outstanding + (note ? "; reason: " + note : ""));
+
+  if (previousStatus === newStatus) return "";
+  const registration = rowObject(sheet, row);
+  if (!registration.email || registration.registrationStatus === "Cancelled") return "";
+  let emailStatus = "sent";
+  try {
+    if (newStatus === "Fully Paid") sendConfirmedRegistrationEmail(sheet, row);
+    else sendStageEmail(registration, newStatus, note);
+    recordContact(regId);
+  } catch (emailError) {
+    emailStatus = "failed: " + emailError.message;
+  }
+  appendAudit(regId, "system", "status-email", "Status: " + emailStatus, newStatus);
+  return emailStatus;
+}
+
+// Remembers when a participant was last emailed, so reminders stay weekly.
+function recordContact(regId) {
+  PropertiesService.getScriptProperties().setProperty("lastEmail_" + regId, String(Date.now()));
+}
+
+function reminderIsDue(registration) {
+  const saved = Number(PropertiesService.getScriptProperties().getProperty("lastEmail_" + registration.regId));
+  const last = saved || Date.parse(registration.submittedAt) || 0;
+  // 6.5 days, so a daily run at about 9 AM still sends on day seven.
+  return Date.now() - last >= 6.5 * 24 * 60 * 60 * 1000;
+}
+
+function sendStageEmail(registration, status, reason) {
+  const balance = remainingBalance(registration);
+  const uploadStep = "Upload your confirmation on the registration website, using your Registration ID, email and secure portal token.";
+  const payStep = "Send your payment by Zelle to " + ZELLE_PAYMENT_EMAIL + " and include " + registration.regId + " in the memo.";
+  let title = "";
+  let paragraphs = [];
+  let steps = [];
+  if (status === "Pending") {
+    title = "A friendly payment reminder";
+    paragraphs = ["The convention is a celebration we would love to share with you. We have not yet recorded a verified payment for your registration.",
+      "If you have already paid, thank you. Please upload your confirmation so we can verify it."];
+    steps = [payStep, uploadStep];
+  } else if (status === "Rejected") {
+    title = "Your payment confirmation needs attention";
+    paragraphs = ["We could not accept the last payment confirmation you sent. This is usually easy to fix."];
+    if (reason) paragraphs.push("Reason: " + reason);
+    steps = ["Check that the file clearly shows the date, amount and Zelle reference.", uploadStep, "Reply to this email if you need help."];
+  } else if (status === "Pending Verification") {
+    title = "Your payment is being reviewed";
+    paragraphs = ["Thank you. Your payment is under review, and you do not need to do anything now. We will email you once it is verified."];
+  } else if (status === "Partially Paid") {
+    title = "Your remaining balance";
+    paragraphs = ["Thank you for your payment so far. Your registration is partially paid."];
+    steps = [payStep, uploadStep];
+  } else {
+    return "";
+  }
+  sendMessage(registration.email, title + " - " + registration.regId, {
+    title: title,
+    name: registration.memberName,
+    paragraphs: paragraphs,
+    rows: [["Registration ID", registration.regId], ["Payment status", status],
+      ["Amount recorded", Number(registration.paidAmount) ? "$" + registration.paidAmount : ""],
+      ["Balance (including any pay-later items)", status !== "Pending Verification" && balance ? "$" + balance : ""]],
+    steps: steps
+  });
+  return title;
+}
+
 function adminUpdate(payload) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
@@ -1164,29 +1269,14 @@ function adminUpdate(payload) {
       }
     }
     if (!row) throw new Error("Registration not found.");
-    const statusCol = getHeaderColumn(sheet, "paymentStatusDetail");
-    const previousStatus = sheet.getRange(row, statusCol).getDisplayValue().trim();
     const paidAmount = validatePaidAmount(payload.paidAmount);
     if (payload.paymentStatusDetail === "Fully Paid" && (paidAmount === null || paidAmount <= 0)) {
       throw new Error("A positive paid amount is required for Fully Paid registrations.");
     }
-    sheet.getRange(row, statusCol).setValue(payload.paymentStatusDetail);
-    sheet.getRange(row, getHeaderColumn(sheet, "paymentStatus")).setValue(payload.paymentStatusDetail);
-    if (paidAmount !== null) sheet.getRange(row, getHeaderColumn(sheet, "paidAmount")).setValue(paidAmount);
-    appendAudit(payload.regId, "admin", "payment-status",
-      "Payment status: " + previousStatus + " -> " + payload.paymentStatusDetail,
-      "Paid amount: " + (paidAmount == null ? "unchanged" : "$" + paidAmount));
-    let confirmationEmailStatus = "";
-    if (payload.paymentStatusDetail === "Fully Paid" && previousStatus !== "Fully Paid") {
-      try {
-        sendConfirmedRegistrationEmail(sheet, row);
-        confirmationEmailStatus = "sent";
-      } catch (emailError) {
-        confirmationEmailStatus = "failed: " + emailError.message;
-      }
-      appendAudit(payload.regId, "system", "confirmation-email", "Status: " + confirmationEmailStatus, "Fully paid confirmation");
-    }
-    return { status: "success", confirmationEmailStatus: confirmationEmailStatus };
+    const emailStatus = applyAdminStatus(sheet, row, payload.regId, payload.paymentStatusDetail,
+      paidAmount, payload.reason, "payment-status");
+    return { status: "success", emailStatus: emailStatus,
+      confirmationEmailStatus: payload.paymentStatusDetail === "Fully Paid" ? emailStatus : "" };
   } catch (error) {
     return { status: "error", message: error.message };
   } finally {
@@ -1228,36 +1318,17 @@ function adminBulkUpdate(payload) {
       matchedRows.push({ regId: String(regId), row: matchedRow });
     });
     let updated = 0;
+    let emailsFailed = 0;
     matchedRows.forEach(item => {
-      const regId = item.regId;
-      const row = item.row;
-        const statusCol = getHeaderColumn(sheet, "paymentStatusDetail");
-        const previousStatus = sheet.getRange(row, statusCol).getDisplayValue().trim();
-        const paidAmount = payload.paymentStatusDetail === "Fully Paid"
-          ? validatePaidAmount(paidAmounts[regId])
-          : null;
-        if (payload.paymentStatusDetail === "Fully Paid" && (paidAmount === null || paidAmount <= 0)) {
-          throw new Error("A positive paid amount is required for each Fully Paid registration.");
-        }
-        sheet.getRange(row, statusCol).setValue(payload.paymentStatusDetail);
-        sheet.getRange(row, getHeaderColumn(sheet, "paymentStatus")).setValue(payload.paymentStatusDetail);
-        if (paidAmount !== null) {
-          sheet.getRange(row, getHeaderColumn(sheet, "paidAmount")).setValue(paidAmount);
-        }
-        appendAudit(String(regId), "admin", "payment-status-bulk",
-          "Payment status: " + previousStatus + " -> " + payload.paymentStatusDetail,
-          "Bulk status update");
-        if (payload.paymentStatusDetail === "Fully Paid" && previousStatus !== "Fully Paid") {
-          try {
-            sendConfirmedRegistrationEmail(sheet, row);
-            appendAudit(String(regId), "system", "confirmation-email", "Status: sent", "Fully paid confirmation");
-          } catch (emailError) {
-            appendAudit(String(regId), "system", "confirmation-email", "Status: failed", emailError.message);
-          }
-        }
-        updated++;
+      const paidAmount = payload.paymentStatusDetail === "Fully Paid"
+        ? validatePaidAmount(paidAmounts[item.regId])
+        : null;
+      const emailStatus = applyAdminStatus(sheet, item.row, item.regId, payload.paymentStatusDetail,
+        paidAmount, payload.reason, "payment-status-bulk");
+      if (emailStatus.indexOf("failed") === 0) emailsFailed++;
+      updated++;
     });
-    return { status: "success", updated: updated };
+    return { status: "success", updated: updated, emailsFailed: emailsFailed };
   } catch (error) {
     return { status: "error", message: error.message };
   } finally {
@@ -1309,7 +1380,6 @@ function sendPaymentStageReminders(limit) {
   if (sheet.getLastRow() < 2) return 0;
   const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0];
   const values = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getDisplayValues();
-  const cache = CacheService.getScriptCache();
   let sent = 0;
   for (const row of values) {
     if (sent >= (limit || 20)) break;
@@ -1318,43 +1388,10 @@ function sendPaymentStageReminders(limit) {
     if (!registration.email || registration.registrationStatus === "Cancelled") continue;
     const status = registration.paymentStatusDetail || registration.paymentStatus || "Pending";
     if (status === "Fully Paid") continue;
-    const reminderKey = "reminder:" + hashValue(registration.regId + "|" + status);
-    if (cache.get(reminderKey)) continue;
-    const balance = remainingBalance(registration);
-    const uploadStep = "Upload your confirmation on the registration website, using your Registration ID, email and secure portal token.";
-    const payStep = "Send your payment by Zelle to " + ZELLE_PAYMENT_EMAIL + " and include " + registration.regId + " in the memo.";
-    let title = "";
-    let paragraphs = [];
-    let steps = [];
-    if (status === "Pending") {
-      title = "A friendly payment reminder";
-      paragraphs = ["The convention is a celebration we would love to share with you. We have not yet recorded a payment for your registration.",
-        "If you have already paid, thank you. Please upload your confirmation so we can verify it."];
-      steps = [payStep, uploadStep];
-    } else if (status === "Rejected") {
-      title = "Your payment confirmation needs attention";
-      paragraphs = ["We could not accept the last payment confirmation you sent. This is usually easy to fix."];
-      steps = ["Check that the file clearly shows the date, amount and Zelle reference.", uploadStep, "Reply to this email if you need help."];
-    } else if (status === "Pending Verification") {
-      title = "Your payment is being reviewed";
-      paragraphs = ["Thank you. Your payment confirmation is under review, and you do not need to do anything now. We will email you once it is verified."];
-    } else if (status === "Partially Paid") {
-      title = "Your remaining balance";
-      paragraphs = ["Thank you for your payment so far. Your registration is partially paid."];
-      steps = [payStep, uploadStep];
-    } else {
-      continue;
-    }
-    sendMessage(registration.email, title + " - " + registration.regId, {
-      title: title,
-      name: registration.memberName,
-      paragraphs: paragraphs,
-      rows: [["Registration ID", registration.regId], ["Payment status", status],
-        ["Amount recorded", Number(registration.paidAmount) ? "$" + registration.paidAmount : ""],
-        ["Balance (including any pay-later items)", status !== "Pending Verification" && balance ? "$" + balance : ""]],
-      steps: steps
-    });
-    cache.put(reminderKey, "sent", 86400);
+    if (!reminderIsDue(registration)) continue;
+    const title = sendStageEmail(registration, status, "");
+    if (!title) continue;
+    recordContact(registration.regId);
     appendAudit(registration.regId, "system", "stage-reminder",
       "Payment status: " + status, title);
     sent++;
