@@ -8,8 +8,8 @@ const CANCELLED_PROOF_FOLDER_ID = "1nXnFV_IK7aCTIptcpM1Ylj9Zn5e_B4Lm";
 
 const HEADERS = [
   "regId","requestId","submittedAt","memberName","email","phone","category","regFee",
-  "adults","children","days","cap","gele","shirt","shirtSize","shirtSizes",
-  "shirtSelections","souvTotal","mealPref","allergies","payChoice","payNow","payLater",
+  "adults","children","days","cap","capSize","capSelections","gele","shirt","shirtSize","shirtSizes",
+  "shirtSelections","souvTotal","donation","mealPref","allergies","payChoice","payNow","payLater",
   "zelleRef","amountDueNow","amountPayableLater","paymentStatus","portalTokenHash",
   "paymentProofUrl","paymentProofName","paidAmount","paymentStatusDetail","auditLog","registrationStatus",
   "totalDue","outstandingAmount","paymentHistory",
@@ -19,14 +19,14 @@ const HEADERS = [
 
 const AUDIT_HEADERS = ["timestamp","regId","actor","action","changes","details"];
 const EDITABLE_MEMBER_FIELDS = [
-  "memberName","email","phone","category","adults","children","days","cap","gele","shirt",
-  "shirtSize","shirtSizes","shirtSelections","mealPref","allergies","payChoice","zelleRef",
+  "memberName","email","phone","category","adults","children","days","cap","capSize","capSelections","gele","shirt",
+  "shirtSize","shirtSizes","shirtSelections","donation","mealPref","allergies","payChoice","zelleRef",
   "foodFri","foodSat","foodSun","daycareCount","daycareDetails",
   "daycarePhone","daycareConsent"
 ];
 const PAYMENT_STATUSES = ["Pending","Pending Verification","Partially Paid","Fully Paid","Rejected"];
 const ALLOWED_PROOF_TYPES = ["application/pdf","image/jpeg","image/png"];
-const SERVER_CATEGORY_FEES = { "Regular Member": 300, "Executive": 500, "Hosting Committee": 500 };
+const SERVER_CATEGORY_FEES = { "Regular Member": 300, "Executive/Hosting Committee": 500, "Executive": 500, "Hosting Committee": 500 };
 const SERVER_PRICES = { cap: 30, gele: 50, shirt: 50 };
 
 function validatePaymentProofBytes(bytes, mimeType) {
@@ -232,6 +232,8 @@ function doPost(e) {
     if (String(payload.phone).trim().length > 40) throw new Error("Phone number is too long.");
     if (!payload.requestId || String(payload.requestId).length > 100) throw new Error("Invalid request ID.");
     if (!SERVER_CATEGORY_FEES[payload.category]) throw new Error("Invalid membership category.");
+    const donation = Number(payload.donation || 0);
+    if (!Number.isFinite(donation) || donation < 0) throw new Error("Invalid donation amount.");
     const adults = Number(payload.adults);
     const children = Number(payload.children);
     if (!Number.isFinite(adults) || adults < 1 || adults > 20 ||
@@ -249,7 +251,10 @@ function doPost(e) {
     payload.regFee = SERVER_CATEGORY_FEES[payload.category];
     payload.souvTotal = Number(payload.cap) * SERVER_PRICES.cap +
       Number(payload.gele) * SERVER_PRICES.gele + Number(payload.shirt) * SERVER_PRICES.shirt;
-    payload.payNow = payload.payChoice === "now" ? payload.regFee + payload.souvTotal : payload.regFee;
+    payload.donation = Math.max(0, Number(payload.donation) || 0);
+    payload.payNow = payload.payChoice === "now"
+      ? payload.regFee + payload.souvTotal + payload.donation
+      : payload.regFee + payload.donation;
     payload.payLater = payload.payChoice === "later" ? payload.souvTotal : 0;
     payload.amountDueNow = payload.payNow;
     payload.amountPayableLater = payload.payLater;
@@ -836,6 +841,10 @@ function memberUpdate(payload) {
     const previousStatus = String(auth.sheet.getRange(auth.row, statusColumn).getDisplayValue()).trim() || "Active";
 
     if (payload.category && !SERVER_CATEGORY_FEES[payload.category]) throw new Error("Invalid membership category.");
+    if (Object.prototype.hasOwnProperty.call(payload, "donation")) {
+      const donation = Number(payload.donation);
+      if (!Number.isFinite(donation) || donation < 0) throw new Error("Invalid donation amount.");
+    }
     ["cap","gele","shirt"].forEach(field => {
       if (!Object.prototype.hasOwnProperty.call(payload, field)) return;
       const quantity = Number(payload[field]);
@@ -850,7 +859,7 @@ function memberUpdate(payload) {
     requireDaycareInfo(payload);
     requireFoodSelections(payload);
     let derived = null;
-    if (payload.category || ["cap","gele","shirt","payChoice"].some(field => Object.prototype.hasOwnProperty.call(payload, field))) {
+    if (payload.category || ["cap","gele","shirt","donation","payChoice"].some(field => Object.prototype.hasOwnProperty.call(payload, field))) {
       const category = payload.category || auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "category")).getDisplayValue();
       if (!SERVER_CATEGORY_FEES[category]) throw new Error("Invalid membership category.");
       const getQty = field => Object.prototype.hasOwnProperty.call(payload, field)
@@ -862,12 +871,16 @@ function memberUpdate(payload) {
       const payChoice = Object.prototype.hasOwnProperty.call(payload, "payChoice")
         ? payload.payChoice
         : auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "payChoice")).getDisplayValue();
+      const donation = Object.prototype.hasOwnProperty.call(payload, "donation")
+        ? Math.max(0, Number(payload.donation) || 0)
+        : (Number(auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "donation")).getDisplayValue()) || 0);
       derived = {
         category: category,
         fee: fee,
         souvenirTotal: souvenirTotal,
         payChoice: payChoice,
-        payNow: payChoice === "now" ? fee + souvenirTotal : fee,
+        donation: donation,
+        payNow: payChoice === "now" ? fee + souvenirTotal + donation : fee + donation,
         payLater: payChoice === "later" ? souvenirTotal : 0
       };
     }
@@ -892,6 +905,7 @@ function memberUpdate(payload) {
       auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "category")).setValue(derived.category);
       auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "regFee")).setValue(derived.fee);
       auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "souvTotal")).setValue(derived.souvenirTotal);
+      auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "donation")).setValue(derived.donation);
       auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "payChoice")).setValue(derived.payChoice);
       auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "payNow")).setValue(derived.payNow);
       auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "payLater")).setValue(derived.payLater);
