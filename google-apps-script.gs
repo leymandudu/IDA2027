@@ -13,14 +13,16 @@ const HEADERS = [
   "zelleRef","amountDueNow","amountPayableLater","paymentStatus","portalTokenHash",
   "paymentProofUrl","paymentProofName","paidAmount","paymentStatusDetail","auditLog","registrationStatus",
   "totalDue","outstandingAmount","paymentHistory",
-  "foodFri","foodSat","foodSun","daycareCount","daycareDetails"
+  "foodFri","foodSat","foodSun","daycareCount","daycareDetails",
+  "daycarePhone","daycareAgeRange","daycareConsent"
 ];
 
 const AUDIT_HEADERS = ["timestamp","regId","actor","action","changes","details"];
 const EDITABLE_MEMBER_FIELDS = [
   "memberName","email","phone","category","adults","children","days","cap","gele","shirt",
   "shirtSize","shirtSizes","shirtSelections","mealPref","allergies","payChoice","zelleRef",
-  "foodFri","foodSat","foodSun","daycareCount","daycareDetails"
+  "foodFri","foodSat","foodSun","daycareCount","daycareDetails",
+  "daycarePhone","daycareAgeRange","daycareConsent"
 ];
 const PAYMENT_STATUSES = ["Pending","Pending Verification","Partially Paid","Fully Paid","Rejected"];
 const ALLOWED_PROOF_TYPES = ["application/pdf","image/jpeg","image/png"];
@@ -241,6 +243,7 @@ function doPost(e) {
       if (!Number.isFinite(quantity) || quantity < 0 || quantity > 50) throw new Error("Invalid souvenir quantity.");
     });
     cleanOptionFields(payload);
+    requireDaycareInfo(payload);
     if (Number(payload.daycareCount || 0) > children) throw new Error("Day care number is higher than the number of children.");
     payload.regFee = SERVER_CATEGORY_FEES[payload.category];
     payload.souvTotal = Number(payload.cap) * SERVER_PRICES.cap +
@@ -270,7 +273,7 @@ function doPost(e) {
       if (header === "registrationStatus") return "Active";
       if (header === "portalTokenHash") return hashValue(portalToken);
       if (header === "paymentStatusDetail") return payload.zelleRef ? "Pending Verification" : "Pending";
-      if (header === "paidAmount") return payload.paidAmount || 0;
+      if (header === "paidAmount") return 0;
       if (header === "totalDue") return payload.payNow + payload.payLater;
       if (header === "outstandingAmount") return payload.payNow;
       if (header === "paymentHistory") return "[]";
@@ -279,7 +282,7 @@ function doPost(e) {
       return typeof payload[header] === "object" ? JSON.stringify(payload[header]) : payload[header];
     });
 
-    sheet.appendRow(row);
+    sheet.appendRow(row.map(safeCell));
     appendAudit(regId, "member", "submission", "", "Registration created");
     let emailStatus = "not_sent";
     try {
@@ -349,7 +352,7 @@ function paymentHtmlUploadPost(e) {
     const proofFolder = getPaymentProofFolder();
     const storedFile = proofFolder.createFile(Utilities.newBlob(file.getBytes(), proofMimeType, payload.regId + "-payment-proof-" + Utilities.getUuid()));
 
-    auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofName")).setValue(file.getName());
+    auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofName")).setValue(safeCell(file.getName()));
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofUrl")).setValue(storedFile.getUrl());
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatusDetail")).setValue("Pending Verification");
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatus")).setValue("Pending Verification");
@@ -383,6 +386,10 @@ const EVENT_SCHEDULE = [
   ["Sunday, July 18", "Departure"]
 ];
 const ZELLE_PAYMENT_EMAIL = "info.iwoland@gmail.com";
+const PAYMENT_DEADLINE = "May 31, 2027";
+const REFUND_RULE = "No refunds are available after May 31, 2027.";
+const HELP_TEXT = "Need help? Contact Adeleye Adewuyi, Alabi Jamiu or Muhammad Shehu Roji on WhatsApp.";
+const DAYCARE_PROVIDER = "Graceland Kids Center";
 
 // One layout for every message: greeting, message, details, next steps, event information.
 function composeMessage(message) {
@@ -401,6 +408,10 @@ function composeMessage(message) {
     text.push("", "THE CONVENTION", EVENT_NAME, "Dates: " + EVENT_DATES, "Venue: " + EVENT_VENUE,
       EVENT_SCHEDULE.map(day => day[0] + ": " + day[1]).join("\n"));
   }
+  // Participant messages carry the deadline, refund rule and help contacts.
+  const notice = message.name === "Team" ? "" :
+    "Payment deadline: " + PAYMENT_DEADLINE + ". " + REFUND_RULE + " " + HELP_TEXT;
+  if (notice) text.push("", notice);
   text.push("", closing, "", signature.join("\n"));
 
   const table = items => "<table style=\"width:100%;border-collapse:collapse;margin:8px 0 16px\">" +
@@ -423,6 +434,7 @@ function composeMessage(message) {
     message.link ? "<p><a href=\"" + escapeHtml(message.link.url) + "\" style=\"display:inline-block;padding:12px 18px;border-radius:8px;background:#14532d;color:#fff;text-decoration:none;font-weight:bold\">" +
       escapeHtml(message.link.label) + "</a></p>" : "",
     showEvent ? heading("The convention") + table([["Dates", EVENT_DATES], ["Venue", EVENT_VENUE]].concat(EVENT_SCHEDULE)) : "",
+    notice ? "<p style=\"padding:12px;background:#f0fdf4;border-radius:8px\">" + escapeHtml(notice) + "</p>" : "",
     "<p>" + escapeHtml(closing) + "</p>",
     "<p style=\"font-size:13px;color:#64748b\">" + signature.map(escapeHtml).join("<br>") + "</p>",
     "</div></div></div>"
@@ -438,7 +450,8 @@ function sendMessage(to, subject, message) {
 
 function registrationRows(r) {
   const daycare = Number(r.daycareCount)
-    ? "Requested for " + r.daycareCount + " (" + (r.daycareDetails || "no details") + ")" : "Not requested";
+    ? "Requested for " + r.daycareCount + " (" + (r.daycareDetails || "no details") + "); ages: " + (r.daycareAgeRange || "not given") +
+      "; parent phone: " + (r.daycarePhone || "not given") + "; provider: " + DAYCARE_PROVIDER : "Not requested";
   return [
     ["Registration ID", r.regId],
     ["Category", r.category],
@@ -469,8 +482,7 @@ function sendPaymentUploadNotifications(sheet, row, fileName, paidAmount) {
       title: "We received your payment confirmation",
       name: registration.memberName,
       paragraphs: ["Thank you. Our team will verify your payment and email you once your registration is updated. You do not need to upload it again."],
-      rows: [["Registration ID", registration.regId], ["Amount reported", amount], ["File", fileName], ["Status", "Pending Verification"]],
-      link: proofLink ? { label: "View your uploaded file", url: proofLink } : null
+      rows: [["Registration ID", registration.regId], ["Amount reported", amount], ["File", fileName], ["Status", "Pending Verification"]]
     });
   } catch (emailError) {
     console.error("Registrant upload email failed: " + emailError.message);
@@ -562,13 +574,20 @@ function getOrCreateSheet() {
 
 // Keeps typed text from being read by Sheets as a formula.
 function cleanOptionFields(payload) {
-  ["foodFri","foodSat","foodSun","daycareDetails"].forEach(key => {
+  ["foodFri","foodSat","foodSun","daycareDetails","daycarePhone","daycareAgeRange","daycareConsent"].forEach(key => {
     if (payload[key] !== undefined) payload[key] = String(payload[key]).replace(/^[=+\-@\s]+/, "").slice(0, 500);
   });
   if (payload.daycareCount !== undefined) {
     const count = Number(payload.daycareCount);
     if (!Number.isInteger(count) || count < 0 || count > 20) throw new Error("Invalid day care number.");
   }
+}
+
+function requireDaycareInfo(payload) {
+  if (!Number(payload.daycareCount)) return;
+  if (String(payload.daycarePhone || "").replace(/\D/g, "").length < 10) throw new Error("A parent or guardian phone number is required for day care.");
+  if (!String(payload.daycareAgeRange || "").trim()) throw new Error("The children's age range is required for day care.");
+  if (payload.daycareConsent !== "Yes") throw new Error("Parent or guardian consent is required for day care.");
 }
 
 function ensureHeaders(sheet, headers) {
@@ -592,10 +611,15 @@ function ensureAuditSheet(spreadsheet) {
   return sheet;
 }
 
+// Text starting with = + - @ is stored as plain text, never run as a formula.
+function safeCell(value) {
+  return typeof value === "string" && /^[=+\-@\t\r]/.test(value) ? "'" + value : value;
+}
+
 function appendAudit(regId, actor, action, changes, details) {
   const spreadsheet = SHEET_ID ? SpreadsheetApp.openById(SHEET_ID) : SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ensureAuditSheet(spreadsheet);
-  sheet.appendRow([new Date().toISOString(), regId, actor, action, changes || "", details || ""]);
+  sheet.appendRow([new Date().toISOString(), regId, actor, action, changes || "", details || ""].map(safeCell));
 }
 
 function getNextRegistrationSequence(sheet) {
@@ -807,6 +831,7 @@ function memberUpdate(payload) {
     }
 
     cleanOptionFields(payload);
+    requireDaycareInfo(payload);
     let derived = null;
     if (payload.category || ["cap","gele","shirt","payChoice"].some(field => Object.prototype.hasOwnProperty.call(payload, field))) {
       const category = payload.category || auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "category")).getDisplayValue();
@@ -893,7 +918,7 @@ function memberUpdate(payload) {
       const after = payload[field] == null ? "" :
         (typeof payload[field] === "object" ? JSON.stringify(payload[field]) : String(payload[field]));
       if (before !== after) {
-        auth.sheet.getRange(auth.row, column).setValue(typeof payload[field] === "object" ? after : payload[field]);
+        auth.sheet.getRange(auth.row, column).setValue(safeCell(typeof payload[field] === "object" ? after : payload[field]));
         changes.push(field + ": " + before + " -> " + after);
       }
     });
@@ -982,7 +1007,7 @@ function paymentUpload(payload) {
     const statusCol = getHeaderColumn(auth.sheet, "paymentStatus");
     const paidCol = getHeaderColumn(auth.sheet, "paidAmount");
 
-    auth.sheet.getRange(auth.row, proofNameCol).setValue(payload.fileName);
+    auth.sheet.getRange(auth.row, proofNameCol).setValue(safeCell(payload.fileName));
     auth.sheet.getRange(auth.row, proofUrlCol).setValue(url);
     auth.sheet.getRange(auth.row, statusDetailCol).setValue("Pending Verification");
     auth.sheet.getRange(auth.row, statusCol).setValue("Pending Verification");
@@ -1044,7 +1069,7 @@ function paymentUploadFinalize(payload) {
     const fileName = payload.fileName || meta.fileName || "payment-proof";
     const file = proofFolder.createFile(Utilities.newBlob(bytes, payload.mimeType || meta.mimeType, payload.regId + "-payment-proof-" + Utilities.getUuid()));
 
-    auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofName")).setValue(fileName);
+    auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofName")).setValue(safeCell(fileName));
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentProofUrl")).setValue(file.getUrl());
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatusDetail")).setValue("Pending Verification");
     auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "paymentStatus")).setValue("Pending Verification");
