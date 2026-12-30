@@ -307,10 +307,15 @@ function doPost(e) {
         link: { label: "Upload payment confirmation", url: uploadUrl }
       });
       // The team's copy never includes the member's portal token.
-      if (NOTIFY_ADMIN_EMAIL) MailApp.sendEmail(NOTIFY_ADMIN_EMAIL, "NEW IWOLAND 2027 registration " + regId,
-        ["Name: " + payload.memberName, "Email: " + payload.email, "Phone: " + payload.phone,
-          "Amount due now: $" + payload.payNow, "Payment status: " + paymentStatus]
-          .concat(registrationRows(record).map(row => row[0] + ": " + row[1])).join("\n"));
+      if (NOTIFY_ADMIN_EMAIL) sendMessage(NOTIFY_ADMIN_EMAIL, "NEW registration - " + regId, {
+        title: "New registration received",
+        name: "Team",
+        paragraphs: [payload.memberName + " has just registered."],
+        rows: [["Name", payload.memberName], ["Email", payload.email], ["Phone", payload.phone],
+          ["Amount due now", "$" + payload.payNow], ["Payment status", paymentStatus]].concat(registrationRows(record)),
+        showEvent: false,
+        closing: "This is an automatic notice from the registration portal."
+      });
       emailStatus = "sent";
     } catch (emailError) {
       emailStatus = "failed: " + emailError.message;
@@ -385,7 +390,7 @@ function composeMessage(message) {
   const steps = message.steps || [];
   const showEvent = message.showEvent !== false;
   const closing = message.closing || "We look forward to celebrating with you in Indianapolis!";
-  const signature = ["Warm regards,", "IWOLAND 2027 Registration Team",
+  const signature = ["Warm regards,", "IDA 2027 Convention Team",
     "Iwoland Descendants Association, Inc.", NOTIFY_ADMIN_EMAIL];
 
   const text = ["Dear " + message.name + ","].concat("", message.paragraphs.join("\n\n"));
@@ -471,9 +476,16 @@ function sendPaymentUploadNotifications(sheet, row, fileName, paidAmount) {
   }
   try {
     if (NOTIFY_ADMIN_EMAIL && NOTIFY_ADMIN_EMAIL.toLowerCase() !== String(registration.email || "").toLowerCase()) {
-      MailApp.sendEmail(NOTIFY_ADMIN_EMAIL, "NEW payment proof to verify - " + registration.regId,
-        ["Name: " + registration.memberName, "Email: " + registration.email, "Amount reported: " + amount,
-          "File: " + fileName, "Proof: " + proofLink].join("\n"));
+      sendMessage(NOTIFY_ADMIN_EMAIL, "NEW payment proof to verify - " + registration.regId, {
+        title: "Payment proof to verify",
+        name: "Team",
+        paragraphs: [registration.memberName + " has uploaded a payment confirmation."],
+        rows: [["Registration ID", registration.regId], ["Name", registration.memberName], ["Email", registration.email],
+          ["Amount reported", amount], ["File", fileName]],
+        link: proofLink ? { label: "View payment proof", url: proofLink } : null,
+        showEvent: false,
+        closing: "This is an automatic notice from the registration portal."
+      });
     }
   } catch (emailError) {
     console.error("Admin upload email failed: " + emailError.message);
