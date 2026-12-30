@@ -597,10 +597,76 @@
     .landing-card:hover, .landing-card:focus-visible { border-color: var(--primary); transform: translateY(-2px); outline: none; }
     .landing-card strong { display:block; color:var(--primary); font-size:1.05rem; margin-bottom:6px; }
     .landing-card span { color: var(--muted); font-size:.88rem; }
+    .landing-info {
+      margin-top: 22px;
+      text-align: left;
+    }
+    .landing-info-title {
+      margin: 0 0 10px;
+      color: var(--text);
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .landing-info-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .landing-info-card {
+      min-height: 112px;
+      padding: 14px;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      background: #f8fafc;
+      color: var(--muted);
+      font-size: 0.82rem;
+      line-height: 1.55;
+    }
+    .landing-info-card strong {
+      display: block;
+      margin-bottom: 5px;
+      color: var(--primary);
+      font-size: 0.86rem;
+    }
+    .landing-info-card.access {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+    }
+    .landing-info-card.access strong {
+      color: #92400e;
+    }
+    .landing-privacy {
+      margin-top: 10px;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      background: #fff;
+      overflow: hidden;
+    }
+    .landing-privacy summary {
+      padding: 12px 14px;
+      color: var(--text);
+      font-size: 0.84rem;
+      cursor: pointer;
+    }
+    .landing-privacy-content {
+      padding: 0 14px 12px;
+      color: var(--muted);
+      font-size: 0.82rem;
+      line-height: 1.55;
+    }
+    .landing-privacy-content p {
+      margin: 6px 0;
+    }
     .back-home { margin-bottom:18px; }
     .btn-danger { background: var(--danger); color:#fff; border:none; }
     [hidden] { display: none !important; }
-    @media (max-width: 650px) { .landing-actions { grid-template-columns:1fr; } }
+    @media (max-width: 650px) {
+      .landing-actions { grid-template-columns:1fr; }
+      .landing-info-grid { grid-template-columns:1fr; }
+      .landing-info-card { min-height:0; }
+    }
 
     /* Print */
     @media print {
@@ -634,16 +700,6 @@
 
     <main class="card">
       <section class="landing" id="landingView">
-        <div class="hint" id="importantInfo" style="text-align:left;margin-bottom:16px;line-height:1.6;">
-          <p><strong>For Iwoland Descendants Association (IDA) members only.</strong> This is a members-only request, not a registration lock: anyone with the link can register. Please do not share this link outside the Association; the Association will check new names against the membership list.</p>
-          <p><strong>Payment deadline:</strong> May 31, 2027. <strong>Refunds:</strong> refund requests submitted before or on May 31, 2027 are refundable. No refunds are available after May 31, 2027.</p>
-          <p><strong>Need help?</strong> Please choose a contact in the IDA general WhatsApp group.</p>
-          <details>
-            <summary><strong>Privacy notice</strong></summary>
-            <p>We collect your contact, household, meal, allergy, souvenir and payment information, and day care details if you ask for day care, only to organise the convention.</p>
-            <p>Only the designated administrator and some members of the executives have access to the data. Day care details are also shared with the day care provider, Graceland Kids Center.</p>
-          </details>
-        </div>
         <h1>Convention Registration</h1>
         <p class="landing-lede">Choose how you would like to manage your Iwoland 2027 registration.</p>
         <div class="landing-actions">
@@ -664,6 +720,30 @@
             <span>Attach proof using your registration ID and email.</span>
           </button>
         </div>
+        <aside class="landing-info" id="importantInfo" aria-label="Important registration information">
+          <h2 class="landing-info-title">Important information</h2>
+          <div class="landing-info-grid">
+            <div class="landing-info-card access">
+              <strong>Membership access</strong>
+              This is a members-only request, not a registration lock. Anyone with the link can register. Please do not share it outside the Association.
+            </div>
+            <div class="landing-info-card">
+              <strong>Payment and refunds</strong>
+              Payment is due May 31, 2027. Refund requests submitted on or before May 31, 2027 are refundable. No refunds are available after that date.
+            </div>
+            <div class="landing-info-card">
+              <strong>Need help?</strong>
+              Please reach out to any of the organizing committee members or the executives for assistance.
+            </div>
+          </div>
+          <details class="landing-privacy">
+            <summary><strong>Privacy notice</strong></summary>
+            <div class="landing-privacy-content">
+              <p>We collect your contact, household, meal, allergy, souvenir and payment information, and day care details if you ask for day care, only to organise the convention.</p>
+              <p>Only the designated administrator and some members of the executives have access to the data. Day care details are also shared with the day care provider, Graceland Kids Center.</p>
+            </div>
+          </details>
+        </aside>
       </section>
 
       <button type="button" class="btn btn-secondary back-home" id="backHome" hidden>← Back to options</button>
