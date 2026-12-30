@@ -90,6 +90,7 @@ function doGet(e) {
 
 function routePayload(payload) {
   if (!payload.action) return parseJsonResult(doPost({ postData: { contents: JSON.stringify(payload) } }));
+  if (payload.action === "resetToken") return resetPortalToken(payload);
   if (payload.action === "memberLookup") return memberLookup(payload);
   if (payload.action === "memberUpdate") return memberUpdate(payload);
   if (payload.action === "memberDelete") return memberDelete(payload);
@@ -282,28 +283,34 @@ function doPost(e) {
     appendAudit(regId, "member", "submission", "", "Registration created");
     let emailStatus = "not_sent";
     try {
-      const subject = "IWOLAND 2027 Registration " + regId;
-      const bodyText = [
-        "Registration ID: " + regId,
-        "Name: " + payload.memberName,
-        "Email: " + payload.email,
-        "Amount Due Now: $" + payload.payNow,
-        "Payment Status: " + paymentStatus,
-        "Secure portal token: " + portalToken,
-        "",
-        "Upload your payment confirmation here:",
-        ScriptApp.getService().getUrl() + "?page=paymentUpload&regId=" + encodeURIComponent(regId) +
-          "&email=" + encodeURIComponent(payload.email)
-      ].join("\n");
-      const bodyHtml = buildEmailTemplate("Registration Received",
-        "<p>Hello <strong>" + escapeHtml(payload.memberName) + "</strong>,</p>" +
-        "<p>Your IWOLAND 2027 registration has been received.</p>" +
-        "<table style=\"width:100%;border-collapse:collapse\"><tr><td style=\"padding:10px;border-bottom:1px solid #e2e8f0\">Registration ID</td><td style=\"padding:10px;border-bottom:1px solid #e2e8f0\"><strong>" + escapeHtml(regId) + "</strong></td></tr>" +
-        "<tr><td style=\"padding:10px;border-bottom:1px solid #e2e8f0\">Amount Due Now</td><td style=\"padding:10px;border-bottom:1px solid #e2e8f0\"><strong>$" + escapeHtml(payload.payNow) + "</strong></td></tr>" +
-        "<tr><td style=\"padding:10px\">Status</td><td style=\"padding:10px\"><strong>" + escapeHtml(paymentStatus) + "</strong></td></tr></table>" +
-        "<p><strong>Secure portal token:</strong> " + escapeHtml(portalToken) + "</p>");
-      if (payload.email) MailApp.sendEmail(payload.email, subject, bodyText, { htmlBody: bodyHtml, noReply: true });
-      if (NOTIFY_ADMIN_EMAIL) MailApp.sendEmail(NOTIFY_ADMIN_EMAIL, "NEW " + subject, bodyText, { htmlBody: bodyHtml, noReply: true });
+      const record = Object.assign({}, payload, { regId: regId });
+      const uploadUrl = ScriptApp.getService().getUrl() + "?page=paymentUpload&regId=" + encodeURIComponent(regId) +
+        "&email=" + encodeURIComponent(payload.email);
+      sendMessage(payload.email, "Registration received - " + regId, {
+        title: "Thank you for registering!",
+        name: payload.memberName,
+        paragraphs: [
+          "We are delighted that you are joining us for the " + EVENT_NAME + " in Indianapolis, a weekend of reunion, culture and celebration with fellow Iwoland sons and daughters.",
+          "We have received your registration. It will be confirmed once your payment is verified."
+        ],
+        rows: registrationRows(record).concat([
+          ["Amount due now", "$" + payload.payNow],
+          ["Due later", payload.payLater ? "$" + payload.payLater : ""],
+          ["Payment status", paymentStatus],
+          ["Secure portal token (keep private)", portalToken]
+        ]),
+        steps: [
+          "Send $" + payload.payNow + " by Zelle to " + ZELLE_PAYMENT_EMAIL + " and include " + regId + " in the memo. If you have already paid, skip to step 2.",
+          "Upload your payment confirmation using the button below. You will need your Registration ID, email and secure portal token.",
+          "Keep this email. Your portal token is needed to view, change or cancel your registration."
+        ],
+        link: { label: "Upload payment confirmation", url: uploadUrl }
+      });
+      // The team's copy never includes the member's portal token.
+      if (NOTIFY_ADMIN_EMAIL) MailApp.sendEmail(NOTIFY_ADMIN_EMAIL, "NEW IWOLAND 2027 registration " + regId,
+        ["Name: " + payload.memberName, "Email: " + payload.email, "Phone: " + payload.phone,
+          "Amount due now: $" + payload.payNow, "Payment status: " + paymentStatus]
+          .concat(registrationRows(record).map(row => row[0] + ": " + row[1])).join("\n"));
       emailStatus = "sent";
     } catch (emailError) {
       emailStatus = "failed: " + emailError.message;
@@ -361,57 +368,112 @@ function escapeHtml(value) {
   })[char]);
 }
 
-function buildEmailTemplate(title, bodyHtml) {
-  return [
-    '<div style="margin:0;padding:32px 16px;background:#eef2ff;font-family:Arial,sans-serif;color:#0f172a">',
-    '<div style="max-width:680px;margin:auto;background:#fff;border-radius:20px;overflow:hidden;box-shadow:0 16px 40px rgba(15,23,42,.12)">',
-    '<div style="padding:28px;background:linear-gradient(135deg,#14532d,#1d4ed8);color:#fff">',
-    '<h1 style="margin:0;font-size:26px">' + escapeHtml(title) + '</h1></div>',
-    '<div style="padding:28px;line-height:1.6;color:#334155">' + bodyHtml +
-    '<p style=\"margin-top:24px;color:#64748b;font-size:13px\">IDA2027 Registration Team<br>info.iwoland@gmail.com</p></div></div></div>'
+// ===== Participant messages =====
+const EVENT_NAME = "4th Biennial Iwoland Descendants Convention";
+const EVENT_DATES = "July 16 - 18, 2027";
+const EVENT_VENUE = "Garnet Waterfront, 2930 Waterfront Pkwy W Dr, Indianapolis, IN 46214";
+const EVENT_SCHEDULE = [
+  ["Friday, July 16", "Arrival"],
+  ["Saturday, July 17", "Main event and party"],
+  ["Sunday, July 18", "Departure"]
+];
+const ZELLE_PAYMENT_EMAIL = "info.iwoland@gmail.com";
+
+// One layout for every message: greeting, message, details, next steps, event information.
+function composeMessage(message) {
+  const rows = (message.rows || []).filter(row => row[1] !== "" && row[1] !== null && row[1] !== undefined);
+  const steps = message.steps || [];
+  const showEvent = message.showEvent !== false;
+  const closing = message.closing || "We look forward to celebrating with you in Indianapolis!";
+  const signature = ["Warm regards,", "IWOLAND 2027 Registration Team",
+    "Iwoland Descendants Association, Inc.", NOTIFY_ADMIN_EMAIL];
+
+  const text = ["Dear " + message.name + ","].concat("", message.paragraphs.join("\n\n"));
+  if (rows.length) text.push("", "YOUR DETAILS", rows.map(row => row[0] + ": " + row[1]).join("\n"));
+  if (steps.length) text.push("", "WHAT TO DO NEXT", steps.map((step, i) => (i + 1) + ". " + step).join("\n"));
+  if (message.link) text.push("", message.link.label + ":", message.link.url);
+  if (showEvent) {
+    text.push("", "THE CONVENTION", EVENT_NAME, "Dates: " + EVENT_DATES, "Venue: " + EVENT_VENUE,
+      EVENT_SCHEDULE.map(day => day[0] + ": " + day[1]).join("\n"));
+  }
+  text.push("", closing, "", signature.join("\n"));
+
+  const table = items => "<table style=\"width:100%;border-collapse:collapse;margin:8px 0 16px\">" +
+    items.map(row => "<tr><td style=\"padding:9px 10px;border-bottom:1px solid #e2e8f0;color:#64748b;width:40%;vertical-align:top\">" +
+      escapeHtml(row[0]) + "</td><td style=\"padding:9px 10px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#0f172a\">" +
+      escapeHtml(row[1]) + "</td></tr>").join("") + "</table>";
+  const heading = label => "<h2 style=\"font-size:16px;color:#14532d;margin:24px 0 6px\">" + label + "</h2>";
+
+  const html = [
+    "<div style=\"padding:24px 12px;background:#f1f5f9;font-family:Arial,sans-serif;color:#334155;line-height:1.6\">",
+    "<div style=\"max-width:640px;margin:auto;background:#fff;border-radius:16px;overflow:hidden\">",
+    "<div style=\"padding:26px;background:#14532d;color:#fff\">",
+    "<div style=\"font-size:13px\">" + escapeHtml(EVENT_NAME) + " &bull; " + escapeHtml(EVENT_DATES) + "</div>",
+    "<h1 style=\"margin:8px 0 0;font-size:24px\">" + escapeHtml(message.title) + "</h1></div>",
+    "<div style=\"padding:26px\"><p>Dear <strong>" + escapeHtml(message.name) + "</strong>,</p>",
+    message.paragraphs.map(p => "<p>" + escapeHtml(p) + "</p>").join(""),
+    rows.length ? heading("Your details") + table(rows) : "",
+    steps.length ? heading("What to do next") + "<ol style=\"padding-left:20px\">" +
+      steps.map(step => "<li>" + escapeHtml(step) + "</li>").join("") + "</ol>" : "",
+    message.link ? "<p><a href=\"" + escapeHtml(message.link.url) + "\" style=\"display:inline-block;padding:12px 18px;border-radius:8px;background:#14532d;color:#fff;text-decoration:none;font-weight:bold\">" +
+      escapeHtml(message.link.label) + "</a></p>" : "",
+    showEvent ? heading("The convention") + table([["Dates", EVENT_DATES], ["Venue", EVENT_VENUE]].concat(EVENT_SCHEDULE)) : "",
+    "<p>" + escapeHtml(closing) + "</p>",
+    "<p style=\"font-size:13px;color:#64748b\">" + signature.map(escapeHtml).join("<br>") + "</p>",
+    "</div></div></div>"
   ].join("");
+  return { text: text.join("\n"), html: html };
+}
+
+function sendMessage(to, subject, message) {
+  const content = composeMessage(message);
+  MailApp.sendEmail(to, "IWOLAND 2027: " + subject, content.text,
+    { htmlBody: content.html, name: "IWOLAND 2027 Registration", replyTo: NOTIFY_ADMIN_EMAIL });
+}
+
+function registrationRows(r) {
+  const daycare = Number(r.daycareCount)
+    ? "Requested for " + r.daycareCount + " (" + (r.daycareDetails || "no details") + ")" : "Not requested";
+  return [
+    ["Registration ID", r.regId],
+    ["Category", r.category],
+    ["Household", (r.adults || 0) + " adult(s), " + (r.children || 0) + " child(ren)"],
+    ["Days attending", r.days || "Not specified"],
+    ["Friday food", r.foodFri || "No selection"],
+    ["Saturday food", r.foodSat || "No selection"],
+    ["Sunday food", r.foodSun || "No selection"],
+    ["Meal preference", r.mealPref || "Not specified"],
+    ["Allergies", r.allergies || "None"],
+    ["Saturday day care", daycare],
+    ["Souvenirs", "Caps: " + (r.cap || 0) + "; Gele: " + (r.gele || 0) + "; Shirts: " + formatShirtSelections(r.shirtSelections || r.shirtSize)]
+  ];
+}
+
+function remainingBalance(r) {
+  const due = Number(r.totalDue) || Number(r.amountDueNow) || 0;
+  return Math.max(0, Math.round((due - (Number(r.paidAmount) || 0)) * 100) / 100);
 }
 
 function sendPaymentUploadNotifications(sheet, row, fileName, paidAmount) {
   const registration = rowObject(sheet, row);
-  const subject = "IDA2027 Payment Confirmation - " + registration.regId;
+  const amount = "$" + (paidAmount || registration.paidAmount || 0);
   const proofLink = registration.paymentProofUrl || "";
-  const plainText = [
-    "Payment confirmation received.",
-    "Registration ID: " + registration.regId,
-    "Registrant: " + registration.memberName,
-    "Email: " + registration.email,
-    "Amount reported: $" + (paidAmount || registration.paidAmount || 0),
-    "File: " + fileName,
-    proofLink ? "Proof: " + proofLink : ""
-  ].filter(Boolean).join("\n");
-
-  const html = [
-    "<div style=\"margin:0;padding:32px;background:#f1f5f9;font-family:Arial,sans-serif;color:#0f172a\">",
-    "<div style=\"max-width:620px;margin:auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0\">",
-    "<div style=\"padding:24px;background:linear-gradient(135deg,#14532d,#1d4ed8);color:#fff\">",
-    "<h1 style=\"margin:0;font-size:24px\">Payment Confirmation Received</h1>",
-    "<p style=\"margin:8px 0 0;opacity:.9\">Your IDA2027 submission is now pending verification.</p></div>",
-    "<div style=\"padding:24px\"><p>Hello <strong>" + escapeHtml(registration.memberName) + "</strong>,</p>",
-    "<p>We received your payment confirmation. Our team will review it and update your registration status.</p>",
-    "<table style=\"width:100%;border-collapse:collapse\"><tbody>",
-    "<tr><td style=\"padding:10px;border-bottom:1px solid #e2e8f0;color:#64748b\">Registration ID</td><td style=\"padding:10px;border-bottom:1px solid #e2e8f0\"><strong>" + escapeHtml(registration.regId) + "</strong></td></tr>",
-    "<tr><td style=\"padding:10px;border-bottom:1px solid #e2e8f0;color:#64748b\">Amount reported</td><td style=\"padding:10px;border-bottom:1px solid #e2e8f0\"><strong>$" + escapeHtml(paidAmount || registration.paidAmount || 0) + "</strong></td></tr>",
-    "<tr><td style=\"padding:10px;color:#64748b\">Status</td><td style=\"padding:10px\"><strong>Pending Verification</strong></td></tr>",
-    "</tbody></table>",
-    proofLink ? "<p style=\"margin-top:20px\"><a href=\"" + escapeHtml(proofLink) + "\" style=\"display:inline-block;padding:12px 18px;border-radius:8px;background:#14532d;color:#fff;text-decoration:none;font-weight:bold\">View Payment Confirmation</a></p>" : "",
-    "<p style=\"margin-top:24px;color:#64748b;font-size:13px\">IDA2027 Registration Team</p></div></div></div>"
-  ].join("");
-
-  const mailOptions = { htmlBody: html, noReply: true };
   try {
-    if (registration.email) MailApp.sendEmail(registration.email, subject, plainText, mailOptions);
+    if (registration.email) sendMessage(registration.email, "Payment confirmation received - " + registration.regId, {
+      title: "We received your payment confirmation",
+      name: registration.memberName,
+      paragraphs: ["Thank you. Our team will verify your payment and email you once your registration is updated. You do not need to upload it again."],
+      rows: [["Registration ID", registration.regId], ["Amount reported", amount], ["File", fileName], ["Status", "Pending Verification"]],
+      link: proofLink ? { label: "View your uploaded file", url: proofLink } : null
+    });
   } catch (emailError) {
     console.error("Registrant upload email failed: " + emailError.message);
   }
   try {
     if (NOTIFY_ADMIN_EMAIL && NOTIFY_ADMIN_EMAIL.toLowerCase() !== String(registration.email || "").toLowerCase()) {
-      MailApp.sendEmail(NOTIFY_ADMIN_EMAIL, "NEW " + subject, plainText, mailOptions);
+      MailApp.sendEmail(NOTIFY_ADMIN_EMAIL, "NEW payment proof to verify - " + registration.regId,
+        ["Name: " + registration.memberName, "Email: " + registration.email, "Amount reported: " + amount,
+          "File: " + fileName, "Proof: " + proofLink].join("\n"));
     }
   } catch (emailError) {
     console.error("Admin upload email failed: " + emailError.message);
@@ -460,74 +522,17 @@ function formatShirtSelections(value) {
 
 function sendConfirmedRegistrationEmail(sheet, row) {
   const registration = rowObject(sheet, row);
-  const shirtSelections = formatShirtSelections(
-    registration.shirtSelections || registration.shirtSize
-  );
-  const souvenirs = [
-    "Convention caps: " + (registration.cap || "0"),
-    "Ladies' convention gele: " + (registration.gele || "0"),
-    "Convention shirts: " + (registration.shirt || "0"),
-    shirtSelections !== "None" ? "Shirt selections: " + shirtSelections : "Shirt selections: None"
-  ];
-  const amountPaid = registration.paidAmount || 0;
-  const subject = "Registration Confirmed - " + registration.regId;
-  const plainText = [
-    "Your IDA2027 registration is confirmed.",
-    "Registration ID: " + registration.regId,
-    "Name: " + registration.memberName,
-    "Email: " + registration.email,
-    "Phone: " + registration.phone,
-    "Category: " + registration.category,
-    "Household: " + registration.adults + " adults, " + registration.children + " children",
-    "Itinerary: " + (registration.days || "Not specified"),
-    "Meal preference: " + (registration.mealPref || "Not specified"),
-    "Allergies: " + (registration.allergies || "None"),
-    "Friday food: " + (registration.foodFri || "No selection"),
-    "Saturday food: " + (registration.foodSat || "No selection"),
-    "Sunday food: " + (registration.foodSun || "No selection"),
-    "Saturday day care: " + (Number(registration.daycareCount) ? registration.daycareCount + " (" + (registration.daycareDetails || "no details") + ")" : "Not needed"),
-    "Souvenirs: " + souvenirs.join("; "),
-    "Amount paid: $" + amountPaid
-  ].join("\n");
-
-  const itinerary = [
-    ["Registration", registration.regId],
-    ["Category", registration.category],
-    ["Household", (registration.adults || "0") + " adult(s), " + (registration.children || "0") + " child(ren)"],
-    ["Travel itinerary", registration.days || "Not specified"],
-    ["Meal preference", registration.mealPref || "Not specified"],
-    ["Allergies", registration.allergies || "None"],
-    ["Friday food", registration.foodFri || "No selection"],
-    ["Saturday food", registration.foodSat || "No selection"],
-    ["Sunday food", registration.foodSun || "No selection"],
-    ["Saturday day care", Number(registration.daycareCount) ? registration.daycareCount + " (" + (registration.daycareDetails || "no details") + ")" : "Not needed"],
-    ["Convention caps", registration.cap || "0"],
-    ["Ladies' convention gele", registration.gele || "0"],
-    ["Convention shirts", registration.shirt || "0"],
-    ["Shirt selections", shirtSelections],
-    ["Amount paid", "$" + amountPaid]
-  ].map(item =>
-    "<tr><td style=\"padding:11px 12px;border-bottom:1px solid #e2e8f0;color:#64748b;width:38%\">" + escapeHtml(item[0]) +
-    "</td><td style=\"padding:11px 12px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#0f172a\">" + escapeHtml(item[1]) + "</td></tr>"
-  ).join("");
-
-  const html = [
-    "<div style=\"margin:0;padding:32px 16px;background:#eef2ff;font-family:Arial,sans-serif;color:#0f172a\">",
-    "<div style=\"max-width:680px;margin:auto;background:#fff;border-radius:20px;overflow:hidden;box-shadow:0 16px 40px rgba(15,23,42,.12)\">",
-    "<div style=\"padding:34px 28px;background:linear-gradient(135deg,#14532d 0%,#166534 55%,#1d4ed8 100%);color:#fff;text-align:center\">",
-    "<div style=\"display:inline-block;padding:8px 14px;border-radius:999px;background:rgba(255,255,255,.16);font-size:12px;font-weight:bold;letter-spacing:1px\">REGISTRATION CONFIRMED</div>",
-    "<h1 style=\"margin:16px 0 8px;font-size:30px\">Welcome to IDA2027</h1>",
-    "<p style=\"margin:0;opacity:.92\">Your payment has been verified.</p></div>",
-    "<div style=\"padding:28px\"><p style=\"font-size:16px\">Dear <strong>" + escapeHtml(registration.memberName) + "</strong>,</p>",
-    "<p style=\"line-height:1.6;color:#475569\">We are delighted to confirm your registration. Please keep this itinerary and registration ID for your records.</p>",
-    "<table style=\"width:100%;border-collapse:collapse;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden\"><tbody>" + itinerary + "</tbody></table>",
-    "<div style=\"margin-top:24px;padding:18px;border-radius:12px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534\"><strong>Registration ID:</strong> " + escapeHtml(registration.regId) + "</div>",
-    "<p style=\"margin-top:24px;color:#64748b;font-size:13px\">IDA2027 Registration Team<br>info.iwoland@gmail.com</p></div></div></div>"
-  ].join("");
-
-  if (registration.email) {
-    MailApp.sendEmail(registration.email, subject, plainText, { htmlBody: html, noReply: true });
-  }
+  if (!registration.email) return;
+  sendMessage(registration.email, "Your registration is confirmed - " + registration.regId, {
+    title: "You're confirmed!",
+    name: registration.memberName,
+    paragraphs: [
+      "Your payment has been verified and your place at the " + EVENT_NAME + " is confirmed. Thank you for helping to make this gathering special.",
+      "Please check the details below and reply to this email if anything needs correcting."
+    ],
+    rows: registrationRows(registration).concat([["Amount paid", "$" + (registration.paidAmount || 0)]]),
+    steps: ["Save this email and your Registration ID.", "Plan your travel around the days you are attending."]
+  });
 }
 
 function getOrCreateSheet() {
@@ -638,6 +643,49 @@ function getAuthorizedMemberRow(payload) {
   throw new Error("Submission not found.");
 }
 
+// Emails a new portal token to the address on file. The old token stops working.
+function resetPortalToken(payload) {
+  // Same reply whether or not the details match, so records cannot be probed.
+  const reply = { status: "success", message: "If those details match a registration, a new token has been emailed. Check your inbox and spam folder." };
+  const regId = String(payload.regId || "").trim();
+  const email = String(payload.email || "").trim().toLowerCase();
+  if (!regId || !email) return { status: "error", message: "Enter the Registration ID and email." };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const cache = CacheService.getScriptCache();
+    const key = "tokenreset:" + hashValue(regId.toLowerCase() + "|" + email);
+    if (cache.get(key)) return reply;
+    const sheet = getOrCreateSheet();
+    for (let row = 2; row <= sheet.getLastRow(); row++) {
+      const registration = rowObject(sheet, row);
+      if (String(registration.regId).trim().toLowerCase() !== regId.toLowerCase() ||
+          String(registration.email).trim().toLowerCase() !== email) continue;
+      const token = Utilities.getUuid().replace(/-/g, "").slice(0, 24);
+      // Send first: if the email fails, the old token keeps working.
+      sendMessage(registration.email, "Your new portal token - " + registration.regId, {
+        title: "Your new secure portal token",
+        name: registration.memberName,
+        paragraphs: ["A new portal token was requested for your registration. Your old token no longer works.",
+          "If you did not ask for this, please reply to this email."],
+        rows: [["Registration ID", registration.regId], ["Secure portal token (keep private)", token]],
+        showEvent: false
+      });
+      sheet.getRange(row, getHeaderColumn(sheet, "portalTokenHash")).setValue(hashValue(token));
+      cache.remove("memberfail:" + hashValue(regId.toLowerCase()));
+      cache.put(key, "sent", 900);
+      appendAudit(registration.regId, "member", "token-reset", "", "New portal token emailed");
+      break;
+    }
+    return reply;
+  } catch (error) {
+    console.error("Token reset failed: " + error.message);
+    return { status: "error", message: "The token could not be sent. Please email " + NOTIFY_ADMIN_EMAIL + "." };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function memberDelete(payload) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
@@ -654,12 +702,16 @@ function memberDelete(payload) {
       "Member requested cancellation");
     const registration = rowObject(auth.sheet, auth.row);
     if (registration.email) {
-      MailApp.sendEmail(registration.email, "IDA2027 Registration Cancelled - " + payload.regId,
-        "Your registration " + payload.regId + " has been cancelled.", {
-          htmlBody: buildEmailTemplate("Registration Cancelled",
-            "We have cancelled registration " + escapeHtml(payload.regId) +
-            ". You can reinstate it later using your secure portal token.")
-        });
+      sendMessage(registration.email, "Registration cancelled - " + payload.regId, {
+        title: "Your registration has been cancelled",
+        name: registration.memberName,
+        paragraphs: [
+          "As requested, registration " + payload.regId + " has been cancelled. We are sorry you will not be joining us.",
+          "If your plans change, you can reinstate it on the registration website with your Registration ID, email and secure portal token. If you did not request this, please reply to this email right away."
+        ],
+        showEvent: false,
+        closing: "We hope to see you."
+      });
     }
     return { status: "success", regId: payload.regId };
   } catch (error) {
@@ -810,10 +862,12 @@ function memberUpdate(payload) {
           movePaymentProof(auth, PAYMENT_PROOF_FOLDER_ID);
           const registration = rowObject(auth.sheet, auth.row);
           if (registration.email) {
-            MailApp.sendEmail(registration.email, "IDA2027 Registration Reinstated - " + payload.regId,
-              "Your registration " + payload.regId + " has been reinstated.",
-              { htmlBody: buildEmailTemplate("Registration Reinstated",
-                "Registration " + escapeHtml(payload.regId) + " has been reinstated.") });
+            sendMessage(registration.email, "Welcome back - " + payload.regId, {
+              title: "Your registration is active again",
+              name: registration.memberName,
+              paragraphs: ["Wonderful news: registration " + payload.regId + " has been reinstated. We are happy to have you back."],
+              rows: [["Registration ID", payload.regId], ["Payment status", registration.paymentStatusDetail]]
+            });
           }
         }
       }
@@ -1254,33 +1308,40 @@ function sendPaymentStageReminders(limit) {
     if (status === "Fully Paid") continue;
     const reminderKey = "reminder:" + hashValue(registration.regId + "|" + status);
     if (cache.get(reminderKey)) continue;
+    const balance = remainingBalance(registration);
+    const uploadStep = "Upload your confirmation on the registration website, using your Registration ID, email and secure portal token.";
+    const payStep = "Send your payment by Zelle to " + ZELLE_PAYMENT_EMAIL + " and include " + registration.regId + " in the memo.";
     let title = "";
-    let body = "";
+    let paragraphs = [];
+    let steps = [];
     if (status === "Pending") {
-      title = "Payment Reminder";
-      body = "A friendly reminder that payment for registration " + escapeHtml(registration.regId) +
-        " is still pending. Please upload your payment confirmation when complete.";
+      title = "A friendly payment reminder";
+      paragraphs = ["The convention is a celebration we would love to share with you. We have not yet recorded a payment for your registration.",
+        "If you have already paid, thank you. Please upload your confirmation so we can verify it."];
+      steps = [payStep, uploadStep];
     } else if (status === "Rejected") {
-      title = "Payment Confirmation Needs Attention";
-      body = "The previous payment confirmation for " + escapeHtml(registration.regId) +
-        " could not be accepted. Please review the details and upload a new proof.";
+      title = "Your payment confirmation needs attention";
+      paragraphs = ["We could not accept the last payment confirmation you sent. This is usually easy to fix."];
+      steps = ["Check that the file clearly shows the date, amount and Zelle reference.", uploadStep, "Reply to this email if you need help."];
     } else if (status === "Pending Verification") {
-      title = "Payment Proof Under Review";
-      body = "Your payment confirmation for " + escapeHtml(registration.regId) +
-        " is under review. We will email you once verification is complete.";
+      title = "Your payment is being reviewed";
+      paragraphs = ["Thank you. Your payment confirmation is under review, and you do not need to do anything now. We will email you once it is verified."];
     } else if (status === "Partially Paid") {
-      const paid = Number(registration.paidAmount) || 0;
-      const remaining = Math.max(0, Number(registration.amountDueNow) - paid);
-      title = "Partial Payment Reminder";
-      body = "Your registration " + escapeHtml(registration.regId) +
-        " is partially paid ($" + paid + " recorded). " +
-        (remaining > 0 ? "The remaining balance is $" + remaining + ". " : "") +
-        "Please upload or update your payment confirmation when the balance is complete.";
+      title = "Your remaining balance";
+      paragraphs = ["Thank you for your payment so far. Your registration is partially paid."];
+      steps = [payStep, uploadStep];
     } else {
       continue;
     }
-    MailApp.sendEmail(registration.email, "IDA2027 " + title + " - " + registration.regId,
-      body, { htmlBody: buildEmailTemplate(title, body), noReply: true });
+    sendMessage(registration.email, title + " - " + registration.regId, {
+      title: title,
+      name: registration.memberName,
+      paragraphs: paragraphs,
+      rows: [["Registration ID", registration.regId], ["Payment status", status],
+        ["Amount recorded", Number(registration.paidAmount) ? "$" + registration.paidAmount : ""],
+        ["Balance (including any pay-later items)", status !== "Pending Verification" && balance ? "$" + balance : ""]],
+      steps: steps
+    });
     cache.put(reminderKey, "sent", 86400);
     appendAudit(registration.regId, "system", "stage-reminder",
       "Payment status: " + status, title);

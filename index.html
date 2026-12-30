@@ -1000,6 +1000,8 @@
           <div class="field" style="grid-column:1/-1;">
             <label for="portalToken">Secure portal token</label>
             <input type="password" id="portalToken" autocomplete="off" placeholder="Paste the token sent after registration" />
+            <button type="button" class="shirt-add token-reset" data-prefix="portal">Forgot your token? Email me a new one</button>
+            <div class="hint" role="status"></div>
           </div>
         </div>
         <div class="portal-actions">
@@ -1040,7 +1042,9 @@
         <div class="portal-grid">
           <div class="field"><label for="deleteRegId">Registration ID</label><input type="text" id="deleteRegId" placeholder="IDA2027-0001" /></div>
           <div class="field"><label for="deleteEmail">Email</label><input type="email" id="deleteEmail" /></div>
-          <div class="field" style="grid-column:1/-1;"><label for="deletePortalToken">Secure portal token</label><input type="password" id="deletePortalToken" autocomplete="off" /></div>
+          <div class="field" style="grid-column:1/-1;"><label for="deletePortalToken">Secure portal token</label><input type="password" id="deletePortalToken" autocomplete="off" />
+            <button type="button" class="shirt-add token-reset" data-prefix="delete">Forgot your token? Email me a new one</button>
+            <div class="hint" role="status"></div></div>
         </div>
         <label class="day-pill"><input type="checkbox" id="deleteConfirm" /> I confirm that I no longer wish to attend and want this registration marked cancelled.</label>
         <div class="portal-actions" style="margin-top:14px;"><button type="button" class="btn btn-danger" id="deleteSubmit">Cancel Registration</button> <button type="button" class="btn btn-primary" id="reinstateSubmit">Reinstate Registration</button></div>
@@ -1053,7 +1057,9 @@
         <div class="portal-grid">
           <div class="field"><label for="proofLookupRegId">Registration ID</label><input type="text" id="proofLookupRegId" placeholder="IDA2027-0001" /></div>
           <div class="field"><label for="proofLookupEmail">Email</label><input type="email" id="proofLookupEmail" /></div>
-          <div class="field" style="grid-column:1/-1;"><label for="proofLookupToken">Secure portal token</label><input type="password" id="proofLookupToken" autocomplete="off" /></div>
+          <div class="field" style="grid-column:1/-1;"><label for="proofLookupToken">Secure portal token</label><input type="password" id="proofLookupToken" autocomplete="off" />
+            <button type="button" class="shirt-add token-reset" data-prefix="proofLookup">Forgot your token? Email me a new one</button>
+            <div class="hint" role="status"></div></div>
         </div>
         <div class="field">
           <label for="standaloneProofFile">Payment confirmation (PDF, JPG, or PNG, up to 10 MB)</label>
@@ -1493,6 +1499,26 @@
 
     document.getElementById("exportLocalBtn").addEventListener("click", exportLocalRegistrations);
     document.getElementById("exportPendingLocalBtn").addEventListener("click", exportLocalRegistrations);
+
+    document.querySelectorAll(".token-reset").forEach(button => {
+      button.addEventListener("click", async () => {
+        const status = button.nextElementSibling;
+        const regId = document.getElementById(button.dataset.prefix + "RegId").value.trim();
+        const email = document.getElementById(button.dataset.prefix + "Email").value.trim();
+        if (!regId || !email) { status.textContent = "Enter the Registration ID and email first."; return; }
+        button.disabled = true;
+        status.textContent = "Sending...";
+        try {
+          const data = await submitViaPost({ action: "resetToken", regId, email });
+          if (data.status !== "success" || !data.message) throw new Error(data.message || "Request failed.");
+          status.textContent = data.message;
+        } catch (err) {
+          status.textContent = err.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
 
     async function submitViaPost(payload) {
       const controller = new AbortController();
