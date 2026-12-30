@@ -340,6 +340,31 @@
       font-size: 0.95rem;
     }
     .shirt-options { width: 100%; }
+    .cap-options {
+      width: 100%;
+      margin-top: 8px;
+    }
+    .souvenir-item.cap-item { flex-wrap: wrap; }
+    .souvenir-item.cap-item .cap-options { flex-basis: 100%; }
+    .cap-size-row {
+      display: grid;
+      grid-template-columns: 38px minmax(120px, 1fr);
+      gap: 8px;
+      align-items: center;
+      margin-top: 6px;
+    }
+    .cap-size-row span {
+      color: var(--muted);
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+    .cap-size-row input {
+      height: 38px;
+      padding: 7px 8px;
+    }
+    @media (max-width: 500px) {
+      .cap-size-row { grid-template-columns: 34px 1fr; }
+    }
     .shirt-row {
       display: grid;
       grid-template-columns: minmax(90px, 1fr) 90px 36px;
@@ -797,10 +822,15 @@
               <label for="category">Membership Category <span class="req">*</span></label>
               <select id="category" required>
                 <option value="300" data-label="Regular Member">Regular Member — $300</option>
-                <option value="500" data-label="Executive">Executive — $500</option>
-                <option value="500" data-label="Hosting Committee">Hosting Committee — $500</option>
+                <option value="500" data-label="Executive/Hosting Committee">Executive/Hosting Committee — $500</option>
               </select>
             </div>
+          </div>
+
+          <div class="field">
+            <label for="donation">Additional Donation (Optional)</label>
+            <input type="number" id="donation" min="0" step="0.01" value="0" placeholder="$0.00" />
+            <div class="hint">Any additional amount you would like to donate will be included in your amount due now.</div>
           </div>
 
           <div class="grid">
@@ -857,7 +887,7 @@
           <h2 class="panel-title">Convention Souvenirs</h2>
           <p class="panel-sub">Optional commemorative items. You may pay for them now or later.</p>
 
-          <div class="souvenir-item">
+          <div class="souvenir-item cap-item">
             <div class="souvenir-info">
               <strong>Men's Convention Cap</strong>
               <span>$30 each</span>
@@ -870,6 +900,7 @@
               </div>
               <span class="line-subtotal" id="subCap">$0</span>
             </div>
+            <div class="cap-options" id="capOptions"></div>
           </div>
 
           <div class="souvenir-item">
@@ -981,6 +1012,7 @@
             <div class="summary-row"><span>Household</span><strong id="revHousehold">1 Adult, 0 Children</strong></div>
             <div class="summary-row"><span>Category</span><strong id="revCategory">Regular Member</strong></div>
             <div class="summary-row"><span>Registration Fee</span><strong id="sumReg">$300</strong></div>
+            <div class="summary-row" style="display:none;"><span>Additional Donation</span><strong id="sumDonation">$0</strong></div>
             <div class="summary-row"><span>Souvenirs (<span id="revSouvDesc">None</span>)</span><strong id="sumSouv">$0</strong></div>
             <div class="summary-row"><span>Food / Catering</span><strong>Included</strong></div>
             <div class="summary-row total"><span>Amount to Pay Now</span><span id="payNow">$300</span></div>
@@ -1196,7 +1228,7 @@
     const LOCAL_STORAGE_KEY = "iw2027_local_registrations";
     const DRAFT_STORAGE_KEY = "iw2027_registration_draft";
     const PENDING_REQUEST_KEY = "iw2027_pending_request";
-    const DRAFTABLE_IDS = ["memberName","email","phone","category","adults","children","dayFri","daySat","daySun","qtyCap","qtyGele","mealPref","allergies","souvenirPayChoice","zelleRef","privacyConsent","daycareCount","daycareDetails","daycarePhone","daycareConsent","foodFri0","foodFri1","foodFri2","foodFri3","foodFri4","foodSat0","foodSat1","foodSat2","foodSat3","foodSat4","foodSat5","foodSat6","foodSat7","foodSat8","foodSun0","foodSun1","foodSun2"];
+    const DRAFTABLE_IDS = ["memberName","email","phone","category","donation","adults","children","dayFri","daySat","daySun","qtyCap","qtyGele","mealPref","allergies","souvenirPayChoice","zelleRef","privacyConsent","daycareCount","daycareDetails","daycarePhone","daycareConsent","foodFri0","foodFri1","foodFri2","foodFri3","foodFri4","foodSat0","foodSat1","foodSat2","foodSat3","foodSat4","foodSat5","foodSat6","foodSat7","foodSat8","foodSun0","foodSun1","foodSun2"];
 
     function appNotify(message, type = "success") {
       const zone = document.getElementById("appToastZone");
@@ -1243,6 +1275,13 @@
       return Array.from(totals, ([size, quantity]) => ({ size, quantity }));
     }
 
+    function getCapSelections() {
+      return Array.from(document.querySelectorAll(".cap-size-row")).map((row, index) => ({
+        number: index + 1,
+        size: row.querySelector(".cap-size").value.trim()
+      })).filter(item => item.size);
+    }
+
     function selectedFood(day) {
       if (!document.getElementById("day" + day).checked) return "";
       return Array.from(document.querySelectorAll(".food-" + day + ":checked")).map(el => el.value).join("; ");
@@ -1268,14 +1307,17 @@
       const regFee = Number(catEl.value) || 300;
       const categoryLabel = catEl.options[catEl.selectedIndex].dataset.label || "Regular Member";
       const cap = Math.max(0, parseInt(document.getElementById("qtyCap").value, 10) || 0);
+      const capSelections = getCapSelections();
+      const capSize = capSelections.map(item => `Cap ${item.number}: ${item.size}`).join(", ");
       const gele = Math.max(0, parseInt(document.getElementById("qtyGele").value, 10) || 0);
       const shirtSelections = getShirtSelections();
       const shirt = shirtSelections.reduce((total, item) => total + item.quantity, 0);
       const shirtSize = shirtSelections.map(item => `${item.size}×${item.quantity}`).join(", ");
       const shirtSizes = shirtSelections.map(item => `${item.size}:${item.quantity}`).join(", ");
       const souvTotal = (cap * PRICES.cap) + (gele * PRICES.gele) + (shirt * PRICES.shirt);
+      const donation = Math.max(0, Number(document.getElementById("donation").value) || 0);
       const payChoice = document.getElementById("souvenirPayChoice").value;
-      const payNow = payChoice === "now" ? regFee + souvTotal : regFee;
+      const payNow = payChoice === "now" ? regFee + souvTotal + donation : regFee + donation;
       const payLater = payChoice === "later" ? souvTotal : 0;
       const adults = Math.max(1, parseInt(document.getElementById("adults").value, 10) || 1);
       const children = Math.max(0, parseInt(document.getElementById("children").value, 10) || 0);
@@ -1291,10 +1333,13 @@
         phone: document.getElementById("phone").value.trim(),
         category: categoryLabel,
         regFee,
+        donation,
         adults,
         children,
         days: days || "All Days",
         cap,
+        capSize,
+        capSelections,
         gele,
         shirt,
         shirtSize,
@@ -1335,12 +1380,18 @@
 
       const items = [];
       if (v.cap > 0) items.push(`${v.cap} Cap`);
+      if (v.capSize) items[items.length - 1] += ` (${v.capSize})`;
       if (v.gele > 0) items.push(`${v.gele} Gele`);
       if (v.shirt > 0) items.push(`${v.shirt} T-Shirt (${v.shirtSize})`);
       document.getElementById("revSouvDesc").textContent = items.length ? items.join(", ") : "None";
 
       document.getElementById("sumReg").textContent = `$${v.regFee}`;
       document.getElementById("sumSouv").textContent = `$${v.souvTotal}`;
+      const donationRow = document.getElementById("sumDonation");
+      if (donationRow) {
+        donationRow.textContent = `$${v.donation}`;
+        donationRow.closest(".summary-row").style.display = v.donation > 0 ? "flex" : "none";
+      }
       document.getElementById("payNow").textContent = `$${v.payNow}`;
       document.getElementById("payLater").textContent = `$${v.payLater}`;
       document.getElementById("payLaterRow").style.display = v.payLater > 0 ? "flex" : "none";
@@ -1445,6 +1496,7 @@
         const input = document.getElementById(btn.dataset.target);
         const next = Math.max(0, (parseInt(input.value, 10) || 0) + Number(btn.dataset.delta));
         input.value = next;
+        if (btn.dataset.target === "qtyCap") syncCapSizeRows();
         updateTotals();
       });
     });
@@ -1482,16 +1534,39 @@
       addShirtRow("L", 0);
     }
 
+    function syncCapSizeRows() {
+      const quantity = Math.max(0, parseInt(document.getElementById("qtyCap").value, 10) || 0);
+      const container = document.getElementById("capOptions");
+      const existing = Array.from(container.querySelectorAll(".cap-size")).map(input => input.value);
+      container.replaceChildren();
+      for (let index = 0; index < quantity; index++) {
+        const row = document.createElement("div");
+        row.className = "cap-size-row";
+        row.innerHTML = `<span>Cap ${index + 1}</span><input type="text" class="cap-size" maxlength="20" placeholder="Enter cap size" aria-label="Size for cap ${index + 1}" value="">`;
+        const input = row.querySelector(".cap-size");
+        input.value = existing[index] || "";
+        input.addEventListener("input", () => {
+          updateTotals();
+          saveDraft();
+        });
+        container.appendChild(row);
+      }
+      updateTotals();
+    }
+
     document.getElementById("addShirtSize").addEventListener("click", () => {
       const usedSizes = new Set(Array.from(document.querySelectorAll(".shirt-size")).map(select => select.value));
       const availableSize = SHIRT_SIZES.find(size => !usedSizes.has(size)) || "L";
       addShirtRow(availableSize, 0);
     });
 
-    ["memberName", "category", "adults", "children", "qtyCap", "qtyGele", "souvenirPayChoice"].forEach(id => {
+    ["memberName", "category", "donation", "adults", "children", "qtyCap", "qtyGele", "souvenirPayChoice"].forEach(id => {
       document.getElementById(id).addEventListener("input", updateTotals);
       document.getElementById(id).addEventListener("change", updateTotals);
     });
+
+    document.getElementById("qtyCap").addEventListener("input", syncCapSizeRows);
+    document.getElementById("qtyCap").addEventListener("change", syncCapSizeRows);
 
     document.getElementById("souvenirPayChoice").addEventListener("change", () => {
       document.getElementById("registrationProofField").hidden =
@@ -1509,6 +1584,7 @@
     document.getElementById("newRegBtn").addEventListener("click", () => {
       document.getElementById("regForm").reset();
       resetShirtRows();
+      syncCapSizeRows();
       sessionStorage.removeItem(DRAFT_STORAGE_KEY);
       memberEditingRegistration = null;
       document.getElementById("registrationStatusField").hidden = true;
@@ -1528,6 +1604,7 @@
         size: row.querySelector(".shirt-size").value,
         quantity: row.querySelector(".shirt-qty").value
       }));
+      draft.capSizes = Array.from(document.querySelectorAll(".cap-size")).map(input => input.value);
       sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
     }
 
@@ -1544,6 +1621,13 @@
         if (Array.isArray(draft.shirts) && draft.shirts.length) {
           document.getElementById("shirtRows").replaceChildren();
           draft.shirts.forEach(shirt => addShirtRow(shirt.size, Number(shirt.quantity) || 0));
+        }
+        if (Array.isArray(draft.capSizes)) {
+          syncCapSizeRows();
+          Array.from(document.querySelectorAll(".cap-size")).forEach((input, index) => {
+            input.value = draft.capSizes[index] || "";
+          });
+          updateTotals();
         }
       } catch {
         sessionStorage.removeItem(DRAFT_STORAGE_KEY);
@@ -1608,7 +1692,8 @@
         "Allergies: " + document.getElementById("confAllergies").textContent,
         "Food Choices: " + document.getElementById("confFood").textContent,
         "Saturday Day Care: " + document.getElementById("confDaycare").textContent,
-        "Souvenirs: " + document.getElementById("confSouvenirs").textContent
+        "Souvenirs: " + document.getElementById("confSouvenirs").textContent,
+        "Additional Donation: $" + (Number(document.getElementById("donation").value) || 0)
       ].join("\n");
     }
 
@@ -1722,7 +1807,11 @@
       document.getElementById("phone").value = registration.phone || "";
       const category = Array.from(document.getElementById("category").options)
         .find(option => option.dataset.label === registration.category);
-      if (category) document.getElementById("category").value = category.value;
+      if (category) {
+        document.getElementById("category").value = category.value;
+      } else if (["Executive", "Hosting Committee"].includes(registration.category)) {
+        document.getElementById("category").value = "500";
+      }
       document.getElementById("adults").value = registration.adults || 1;
       document.getElementById("children").value = registration.children || 0;
       document.getElementById("dayFri").checked = String(registration.days || "").includes("Fri");
@@ -1740,9 +1829,28 @@
       document.getElementById("daycareConsent").checked = registration.daycareConsent === "Yes";
       document.getElementById("privacyConsent").checked = true;
       document.getElementById("qtyCap").value = registration.cap || 0;
+      document.getElementById("donation").value = registration.donation || 0;
       document.getElementById("qtyGele").value = registration.gele || 0;
       document.getElementById("souvenirPayChoice").value = registration.payChoice || "later";
       document.getElementById("zelleRef").value = registration.zelleRef || "";
+      syncCapSizeRows();
+      let capSelections = [];
+      try { capSelections = JSON.parse(registration.capSelections || "[]"); } catch { capSelections = []; }
+      if (!Array.isArray(capSelections) || !capSelections.length) {
+        const legacySizes = String(registration.capSize || "")
+          .split(",")
+          .map(value => value.replace(/^Cap\s*\d+\s*:\s*/i, "").trim())
+          .filter(Boolean);
+        legacySizes.forEach((size, index) => {
+          const input = document.querySelectorAll(".cap-size")[index];
+          if (input) input.value = size;
+        });
+      } else {
+        capSelections.forEach((selection, index) => {
+          const input = document.querySelectorAll(".cap-size")[index];
+          if (input) input.value = selection.size || "";
+        });
+      }
       document.getElementById("shirtRows").replaceChildren();
       let shirts = [];
       try { shirts = JSON.parse(registration.shirtSelections || "[]"); } catch { shirts = []; }
@@ -1946,11 +2054,24 @@
       const adultsEl = document.getElementById("adults");
       const quantityEls = ["qtyCap", "qtyGele"].map(id => document.getElementById(id));
       const shirtQtyEls = Array.from(document.querySelectorAll(".shirt-qty"));
+      const capSizeEls = Array.from(document.querySelectorAll(".cap-size"));
+      const missingCapSizes = v.cap > 0 && capSizeEls.length < v.cap
+        ? true
+        : capSizeEls.some(el => !el.value.trim());
       if (Number(adultsEl.value) < 1 || quantityEls.some(el => Number(el.value) < 0 || Number(el.value) > 50) ||
-          shirtQtyEls.some(el => Number(el.value) < 0 || Number(el.value) > 50)) {
+          shirtQtyEls.some(el => Number(el.value) < 0 || Number(el.value) > 50) ||
+          missingCapSizes || !Number.isFinite(v.donation) || v.donation < 0) {
         if (Number(adultsEl.value) < 1) {
           step0Error.textContent = "Adults must be at least 1.";
           step0Error.style.display = "block";
+          showStep(0);
+        } else if (missingCapSizes) {
+          document.getElementById("step1Error").textContent = "Please enter a size for each Men's Convention Cap.";
+          document.getElementById("step1Error").style.display = "block";
+          showStep(1);
+        } else if (!Number.isFinite(v.donation) || v.donation < 0) {
+          document.getElementById("step0Error").textContent = "Please enter a valid additional donation amount.";
+          document.getElementById("step0Error").style.display = "block";
           showStep(0);
         } else {
           document.getElementById("step1Error").textContent = "Souvenir quantities must be between 0 and 50.";
@@ -2026,6 +2147,7 @@
           ? v.daycareCount + " child(ren)" + (v.daycareDetails ? ": " + v.daycareDetails : "") + "; phone " + v.daycarePhone + "; Graceland Kids Center" : "Not needed";
         document.getElementById("confSouvenirs").textContent =
           "Caps: " + (v.cap || 0) +
+          (v.capSize ? " (Sizes: " + v.capSize + ")" : "") +
           "; Gele: " + (v.gele || 0) +
           "; Shirts: " + (v.shirt || 0) +
           (v.shirtSize ? "; Sizes: " + v.shirtSize : "");
@@ -2162,6 +2284,7 @@
 
     resetShirtRows();
     restoreDraft();
+    syncCapSizeRows();
     updateTotals();
   </script>
 </body>
