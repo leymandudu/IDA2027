@@ -14,7 +14,7 @@ const HEADERS = [
   "paymentProofUrl","paymentProofName","paidAmount","paymentStatusDetail","auditLog","registrationStatus",
   "totalDue","outstandingAmount","paymentHistory",
   "foodFri","foodSat","foodSun","daycareCount","daycareDetails",
-  "daycarePhone","daycareAgeRange","daycareConsent"
+  "daycarePhone","daycareConsent"
 ];
 
 const AUDIT_HEADERS = ["timestamp","regId","actor","action","changes","details"];
@@ -22,7 +22,7 @@ const EDITABLE_MEMBER_FIELDS = [
   "memberName","email","phone","category","adults","children","days","cap","gele","shirt",
   "shirtSize","shirtSizes","shirtSelections","mealPref","allergies","payChoice","zelleRef",
   "foodFri","foodSat","foodSun","daycareCount","daycareDetails",
-  "daycarePhone","daycareAgeRange","daycareConsent"
+  "daycarePhone","daycareConsent"
 ];
 const PAYMENT_STATUSES = ["Pending","Pending Verification","Partially Paid","Fully Paid","Rejected"];
 const ALLOWED_PROOF_TYPES = ["application/pdf","image/jpeg","image/png"];
@@ -244,6 +244,7 @@ function doPost(e) {
     });
     cleanOptionFields(payload);
     requireDaycareInfo(payload);
+    requireFoodSelections(payload);
     if (Number(payload.daycareCount || 0) > children) throw new Error("Day care number is higher than the number of children.");
     payload.regFee = SERVER_CATEGORY_FEES[payload.category];
     payload.souvTotal = Number(payload.cap) * SERVER_PRICES.cap +
@@ -450,7 +451,7 @@ function sendMessage(to, subject, message) {
 
 function registrationRows(r) {
   const daycare = Number(r.daycareCount)
-    ? "Requested for " + r.daycareCount + " (" + (r.daycareDetails || "no details") + "); ages: " + (r.daycareAgeRange || "not given") +
+    ? "Requested for " + r.daycareCount + " (" + (r.daycareDetails || "no details") + ")" +
       "; parent phone: " + (r.daycarePhone || "not given") + "; provider: " + DAYCARE_PROVIDER : "Not requested";
   return [
     ["Registration ID", r.regId],
@@ -574,7 +575,7 @@ function getOrCreateSheet() {
 
 // Keeps typed text from being read by Sheets as a formula.
 function cleanOptionFields(payload) {
-  ["foodFri","foodSat","foodSun","daycareDetails","daycarePhone","daycareAgeRange","daycareConsent"].forEach(key => {
+  ["foodFri","foodSat","foodSun","daycareDetails","daycarePhone","daycareConsent"].forEach(key => {
     if (payload[key] !== undefined) payload[key] = String(payload[key]).replace(/^[=+\-@\s]+/, "").slice(0, 500);
   });
   if (payload.daycareCount !== undefined) {
@@ -585,9 +586,24 @@ function cleanOptionFields(payload) {
 
 function requireDaycareInfo(payload) {
   if (!Number(payload.daycareCount)) return;
+  if (!String(payload.daycareDetails || "").trim()) throw new Error("The name and age of each child is required for day care.");
   if (String(payload.daycarePhone || "").replace(/\D/g, "").length < 10) throw new Error("A parent or guardian phone number is required for day care.");
-  if (!String(payload.daycareAgeRange || "").trim()) throw new Error("The children's age range is required for day care.");
   if (payload.daycareConsent !== "Yes") throw new Error("Parent or guardian consent is required for day care.");
+}
+
+function requireFoodSelections(payload) {
+  const days = String(payload.days || "");
+  [
+    ["Fri", "Friday"],
+    ["Sat", "Saturday"],
+    ["Sun", "Sunday"]
+  ].forEach(([key, label]) => {
+    if (days.includes("All Days") || days.includes(key)) {
+      if (!String(payload["food" + key] || "").trim()) {
+        throw new Error("A food selection is required for " + label + ".");
+      }
+    }
+  });
 }
 
 function ensureHeaders(sheet, headers) {
@@ -832,6 +848,7 @@ function memberUpdate(payload) {
 
     cleanOptionFields(payload);
     requireDaycareInfo(payload);
+    requireFoodSelections(payload);
     let derived = null;
     if (payload.category || ["cap","gele","shirt","payChoice"].some(field => Object.prototype.hasOwnProperty.call(payload, field))) {
       const category = payload.category || auth.sheet.getRange(auth.row, getHeaderColumn(auth.sheet, "category")).getDisplayValue();
